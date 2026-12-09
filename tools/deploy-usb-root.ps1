@@ -9,6 +9,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+if ($PSCmdlet.ParameterSetName -eq 'RecordLayout' -and -not $RecordLayout) { throw 'Pass -RecordLayout without a value.' }
 
 $partition = Get-Partition -DriveLetter $DataDrive
 $disk = Get-Disk -Number $partition.DiskNumber
