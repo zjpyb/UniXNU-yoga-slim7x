@@ -281,6 +281,7 @@ findings = [
   "The corrected Yoga ADT resolves the GIC interrupt-parent through its AAPL,phandle. The existing sealed kernel and the RootPolicies and PackedRAMDisk handoffs can be reused for the next boot.",
   "The USB deploy script provisions a contiguous log file on the external data partition and verifies its header against a physical-disk read before adding its identity and LBA to the menu.",
   "tools/capture-yoga-cdc.ps1 writes a separate raw CDC capture and listener log on the x86 host; it identifies the USB device using the UniXNU CDC serial string.",
+  "tools/collect-windows-inventory.ps1 takes a read-only Windows inventory to an external disk in one run: raw ACPI tables except MSDM and SLIC, USB controller, hub and port properties with the controller covering MMIO 0x0a000000, PnP resources, the physical memory resource map, and whole candidate DriverStore packages with hashes and a proprietary-files draft. It has passed parsing, PSScriptAnalyzer and C# 5 compilation on macOS but has not yet run on Windows.",
 ]
 completion = ["CI produces verified DTB, DarwinBoot.efi, and macOS 27.3 kernelcache."]
 limits = ["Verified build and archive from CI; hardware boot and reset are pending."]
