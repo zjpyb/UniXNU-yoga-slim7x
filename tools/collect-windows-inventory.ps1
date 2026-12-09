@@ -77,7 +77,11 @@ function ExportCim([string]$Name, [string]$Class, [string[]]$Properties, [string
     WriteJson $Name $rows
 }
 
-Add-Type -TypeDefinition @'
+$compilerParameters = New-Object System.CodeDom.Compiler.CompilerParameters
+$compilerParameters.GenerateInMemory = $true
+$compilerParameters.TempFiles = New-Object System.CodeDom.Compiler.TempFileCollection -ArgumentList $out
+$compilerParameters.ReferencedAssemblies.AddRange([string[]]@('System.dll', 'System.Core.dll'))
+Add-Type -CompilerParameters $compilerParameters -TypeDefinition @'
 using System;
 using System.Text;
 using System.Collections.Generic;
@@ -311,7 +315,11 @@ namespace YogaInventory {
                     if (node.Error == 0 && node.Bytes >= 76) { item.PortCount = node.Data[6]; item.BusPowered = node.Data[75] != 0; }
                     else Fail(snapshot.Errors, item.Id, "GET_NODE_INFORMATION", Code(node));
                     Reply extended = Call(file, 277, new byte[4096], 4096);
-                    if (extended.Error == 0 && extended.Bytes >= 6) { item.HubType = U32(extended.Data, 0); item.PortCount = Math.Max(item.PortCount, U16(extended.Data, 4)); }
+                    if (extended.Error == 0 && extended.Bytes >= 6) {
+                        item.HubType = U32(extended.Data, 0);
+                        item.IsRoot = item.IsRoot || item.HubType == 1;
+                        item.PortCount = Math.Max(item.PortCount, U16(extended.Data, 4));
+                    }
                     else Fail(snapshot.Errors, item.Id, "GET_HUB_INFORMATION_EX", Code(extended));
                     Reply caps = Call(file, 276, new byte[4], 4);
                     if (caps.Error == 0 && caps.Bytes >= 4) item.CapabilityFlags = U32(caps.Data, 0);
@@ -434,24 +442,26 @@ function DecodeResources([byte[]]$Data, [uint32]$RegistryType) {
 
 function ReadPnp {
     $commands.Add('Get-PnpDevice -PresentOnly; Get-PnpDeviceProperty')
-    $keys = @('Parent', 'HardwareIds', 'CompatibleIds', 'Service', 'DriverInfPath', 'DriverVersion', 'BiosDeviceName', 'LocationPaths', 'PhysicalDeviceLocation', 'Driver') |
+    $keys = @('Parent', 'HardwareIds', 'CompatibleIds', 'Service', 'DriverInfPath', 'DriverVersion', 'BiosDeviceName', 'LocationPaths', 'Driver') |
         ForEach-Object { 'DEVPKEY_Device_' + $_ }
     $map = @{}
     foreach ($device in @(Get-PnpDevice -PresentOnly)) {
-        # Paired Bluetooth devices and their audio endpoints carry personal names and addresses.
-        if ($device.InstanceId -match '^(BTHENUM|BTHLE|BTHLEDEVICE|BTHHFENUM)\\|^SWD\\MMDEVAPI\\') { continue }
+        # Peripheral endpoints can carry personal names, addresses and volume labels.
+        if ($device.InstanceId -match '^(BTHENUM|BTHLE|BTHLEDEVICE|BTHHFENUM|BTHMODEM)\\|^SWD\\(MMDEVAPI|PRINTENUM|WPDBUSENUM|DAF[^\\]*)\\') { continue }
         $p = @{}
         foreach ($v in @(Get-PnpDeviceProperty -InstanceId $device.InstanceId -KeyName $keys -ErrorAction SilentlyContinue)) { $p[$v.KeyName.Substring(15)] = $v.Data }
-        $location = $p['PhysicalDeviceLocation']
+        $pld = Get-PnpDeviceProperty -InstanceId $device.InstanceId -KeyName '{540B947E-8B40-45BC-A8A2-6A0B894CBDA2} 9' -ErrorAction SilentlyContinue
+        $location = $null
+        if ($pld) { $location = $pld.Data }
         if ($location -is [byte[]]) { $location = [BitConverter]::ToString($location).Replace('-', '') }
         $map[$device.InstanceId] = @{
             Parent = $p['Parent']; Driver = $p['Driver']
             Row = [pscustomobject]@{
                 Device = Token $device.InstanceId; Parent = Token $p['Parent']; Enumerator = ($device.InstanceId -split '\\', 2)[0]
-                Class = $device.Class; Name = $device.FriendlyName; Status = [string]$device.Status
-                HardwareIds = @($p['HardwareIds']); CompatibleIds = @($p['CompatibleIds']); Service = $p['Service']
+                Class = $device.Class; Name = Redact $device.FriendlyName; Status = [string]$device.Status
+                HardwareIds = @($p['HardwareIds'] | Where-Object { $null -ne $_ }); CompatibleIds = @($p['CompatibleIds'] | Where-Object { $null -ne $_ }); Service = $p['Service']
                 Inf = $p['DriverInfPath']; DriverVersion = $p['DriverVersion']; BiosDeviceName = $p['BiosDeviceName']
-                LocationPaths = @($p['LocationPaths']); PhysicalDeviceLocation = $location
+                LocationPaths = @($p['LocationPaths'] | Where-Object { $null -ne $_ }); PhysicalDeviceLocation = $location
             }
         }
     }
@@ -461,12 +471,13 @@ function ReadPnp {
 function ReadResources {
     $commands.Add('Get-CimInstance Win32_PnPAllocatedResource, Win32_DeviceMemoryAddress; Enum\<device>\LogConf raw values')
     $ends = @{}
-    foreach ($m in @(Get-CimInstance Win32_DeviceMemoryAddress)) { $ends[[string]$m.StartingAddress] = $m.EndingAddress }
+    foreach ($m in @(Cim Win32_DeviceMemoryAddress @('StartingAddress', 'EndingAddress'))) { $ends[[string]$m.StartingAddress] = $m.EndingAddress }
     $result = @{}
     foreach ($id in $pnp.Keys) { $result[$id] = [pscustomobject]@{ Device = Token $id; Wmi = @(); LogConf = @() } }
-    foreach ($a in @(Get-CimInstance Win32_PnPAllocatedResource)) {
+    foreach ($a in @(Cim Win32_PnPAllocatedResource @('Dependent', 'Antecedent'))) {
+        if (-not $a.Dependent -or -not $a.Antecedent) { AddIssue 'pnp-resources' 'association-endpoint-unavailable'; continue }
         $id = $a.Dependent.DeviceID
-        if (-not $result.ContainsKey($id)) { continue }
+        if (-not $id -or -not $result.ContainsKey($id)) { continue }
         $r = $a.Antecedent
         $class = $r.CimSystemProperties.ClassName
         $row = [ordered]@{ Class = $class -replace '^Win32_' }
@@ -577,7 +588,14 @@ function PortState($Port) {
 
 Step 'platform' {
     ExportCim 'platform/computer.json' Win32_ComputerSystem @('Manufacturer', 'Model', 'SystemFamily', 'SystemSKUNumber', 'SystemType', 'TotalPhysicalMemory', 'NumberOfLogicalProcessors')
-    ExportCim 'platform/product.json' Win32_ComputerSystemProduct @('Vendor', 'Name', 'Version')
+    $biosKey = Get-Item -LiteralPath 'HKLM:\HARDWARE\DESCRIPTION\System\BIOS'
+    try {
+        WriteJson 'platform/product.json' ([ordered]@{
+            Vendor = $biosKey.GetValue('SystemManufacturer', $null)
+            Name = $biosKey.GetValue('SystemProductName', $null)
+            Version = $biosKey.GetValue('SystemVersion', $null)
+        })
+    } finally { $biosKey.Close() }
     ExportCim 'platform/baseboard.json' Win32_BaseBoard @('Manufacturer', 'Product', 'Version')
     ExportCim 'platform/bios.json' Win32_BIOS @('Manufacturer', 'SMBIOSBIOSVersion', 'ReleaseDate', 'SystemBiosMajorVersion', 'SystemBiosMinorVersion', 'EmbeddedControllerMajorVersion', 'EmbeddedControllerMinorVersion')
     ExportCim 'platform/cpu.json' Win32_Processor @('Name', 'Manufacturer', 'Architecture', 'NumberOfCores', 'NumberOfLogicalProcessors', 'MaxClockSpeed')
@@ -591,7 +609,29 @@ Step 'security' {
     $secureBoot = $null
     try { $secureBoot = [bool](Confirm-SecureBootUEFI) } catch { AddIssue 'secure-boot' 'unavailable' $_ }
     WriteJson 'platform/secure-boot.json' @{ Enabled = $secureBoot }
-    ExportCim 'platform/bitlocker.json' Win32_EncryptableVolume @('DriveLetter', 'ProtectionStatus', 'EncryptionMethod') 'root\cimv2\Security\MicrosoftVolumeEncryption'
+    $commands.Add('Get-CimInstance Win32_EncryptableVolume; Invoke-CimMethod GetEncryptionMethod/GetConversionStatus')
+    $volumes = @()
+    try { $volumes = @(Get-CimInstance -Namespace 'root\cimv2\Security\MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume) }
+    catch { AddIssue 'bitlocker' 'provider-unavailable' $_ }
+    if (-not $volumes.Count) { AddIssue 'bitlocker' 'no-data' }
+    WriteJson 'platform/bitlocker.json' @(foreach ($volume in $volumes) {
+        $encryption = $null
+        $conversion = $null
+        try {
+            $reply = Invoke-CimMethod -InputObject $volume -MethodName GetEncryptionMethod
+            if ($reply.ReturnValue -eq 0) { $encryption = $reply.EncryptionMethod }
+            else { AddIssue 'bitlocker' "GetEncryptionMethod-return-$($reply.ReturnValue)" }
+        } catch { AddIssue 'bitlocker' 'GetEncryptionMethod-unavailable' $_ }
+        try {
+            $reply = Invoke-CimMethod -InputObject $volume -MethodName GetConversionStatus
+            if ($reply.ReturnValue -eq 0) { $conversion = $reply.ConversionStatus }
+            else { AddIssue 'bitlocker' "GetConversionStatus-return-$($reply.ReturnValue)" }
+        } catch { AddIssue 'bitlocker' 'GetConversionStatus-unavailable' $_ }
+        [pscustomobject]@{
+            DriveLetter = $volume.DriveLetter; ProtectionStatus = $volume.ProtectionStatus
+            EncryptionMethod = $encryption; ConversionStatus = $conversion
+        }
+    })
     ExportCim 'platform/tpm.json' Win32_Tpm @('IsActivated_InitialValue', 'IsEnabled_InitialValue', 'SpecVersion', 'ManufacturerIdTxt', 'ManufacturerVersion') 'root\cimv2\Security\MicrosoftTpm'
     ExportCim 'platform/device-guard.json' Win32_DeviceGuard @('VirtualizationBasedSecurityStatus', 'SecurityServicesConfigured', 'SecurityServicesRunning', 'CodeIntegrityPolicyEnforcementStatus') 'root\Microsoft\Windows\DeviceGuard'
 }
@@ -677,21 +717,25 @@ Step 'acpi' {
             OemRevision = $(if (-not $facs) { [BitConverter]::ToUInt32($table, 24) })
         })
     }
-    foreach ($root in @(Get-ChildItem -LiteralPath 'HKLM:\HARDWARE\ACPI')) {
-        if ($excluded -contains $root.PSChildName) { continue }
-        foreach ($key in @($root) + @(Get-ChildItem -LiteralPath $root.PSPath -Recurse)) {
-            foreach ($name in $key.GetValueNames()) {
-                if ($key.GetValueKind($name) -eq [Microsoft.Win32.RegistryValueKind]::Binary) { StoreTable $key.GetValue($name) "registry:$($key.Name -replace '^HKEY_LOCAL_MACHINE\\')" }
+    try {
+        foreach ($root in @(Get-ChildItem -LiteralPath 'HKLM:\HARDWARE\ACPI')) {
+            if ($excluded -contains $root.PSChildName) { continue }
+            foreach ($key in @($root) + @(Get-ChildItem -LiteralPath $root.PSPath -Recurse)) {
+                foreach ($name in $key.GetValueNames()) {
+                    if ($key.GetValueKind($name) -eq [Microsoft.Win32.RegistryValueKind]::Binary) { StoreTable $key.GetValue($name) "registry:$($key.Name -replace '^HKEY_LOCAL_MACHINE\\')" }
+                }
             }
         }
-    }
+    } catch { AddIssue 'acpi-registry' 'incomplete' $_ }
     if ($AcpiDump) {
-        $dumpDir = Split-Path -Parent (OutPath 'acpi/acpidump/x')
-        $tool = Get-Item -LiteralPath $AcpiDump
-        $commands.Add("acpidump -b -n SSDT ($($tool.VersionInfo.FileVersion), SHA256 $((Get-FileHash -LiteralPath $tool.FullName -Algorithm SHA256).Hash))")
-        $process = Start-Process -FilePath $tool.FullName -ArgumentList '-b', '-n', 'SSDT' -WorkingDirectory $dumpDir -Wait -NoNewWindow -PassThru
-        if ($process.ExitCode) { AddIssue 'acpidump' "exit-$($process.ExitCode)" }
-        foreach ($f in @(Get-ChildItem -LiteralPath $dumpDir -Filter '*.dat')) { StoreTable ([IO.File]::ReadAllBytes($f.FullName)) "acpidump:$($f.Name)" }
+        try {
+            $dumpDir = Split-Path -Parent (OutPath 'acpi/acpidump/x')
+            $tool = Get-Item -LiteralPath $AcpiDump
+            $commands.Add("acpidump -b -n SSDT ($($tool.VersionInfo.FileVersion), SHA256 $((Get-FileHash -LiteralPath $tool.FullName -Algorithm SHA256).Hash))")
+            $process = Start-Process -FilePath $tool.FullName -ArgumentList '-b', '-n', 'SSDT' -WorkingDirectory $dumpDir -Wait -NoNewWindow -PassThru
+            if ($process.ExitCode) { AddIssue 'acpidump' "exit-$($process.ExitCode)" }
+            foreach ($f in @(Get-ChildItem -LiteralPath $dumpDir -Filter '*.dat')) { StoreTable ([IO.File]::ReadAllBytes($f.FullName)) "acpidump:$($f.Name)" }
+        } catch { AddIssue 'acpidump' 'unavailable' $_ }
     }
     $listed = @{}
     try { foreach ($sig in [YogaInventory.Native]::AcpiSignatures()) { $listed[$sig] = 1 + [int]$listed[$sig] } }
@@ -762,18 +806,22 @@ Step 'input-display-power' {
     $commands.Add('Enum\<device>\Device Parameters HID descriptors and EDID')
     foreach ($id in $pnp.Keys) {
         $path = "HKLM:\SYSTEM\CurrentControlSet\Enum\$id\Device Parameters"
-        if (-not (Test-Path -LiteralPath $path)) { continue }
-        $key = Get-Item -LiteralPath $path
         $token = Token $id
-        foreach ($name in @('HidDescriptor', 'ReportDescriptor', 'HIDReportDescriptor', 'HidDescriptorAddress')) {
-            $v = $key.GetValue($name, $null)
-            if ($v -is [byte[]]) { WriteBytes "input/$token-$name.bin" $v }
-            elseif ($null -ne $v) { WriteJson "input/$token-$name.json" @{ Value = $v } }
-        }
-        $edid = $key.GetValue('EDID', $null)
-        if ($id -like 'DISPLAY\*' -and $edid -is [byte[]] -and $edid.Length -ge 128) {
-            try { $clean = SanitizeEdid $edid; if ($clean) { WriteBytes "display/$token-edid.bin" $clean } } catch { AddIssue 'edid' 'unsanitized-omitted' $_ }
-        }
+        $key = $null
+        try {
+            if (-not (Test-Path -LiteralPath $path)) { continue }
+            $key = Get-Item -LiteralPath $path
+            foreach ($name in @('HidDescriptor', 'ReportDescriptor', 'HIDReportDescriptor', 'HidDescriptorAddress')) {
+                $v = $key.GetValue($name, $null)
+                if ($v -is [byte[]]) { WriteBytes "input/$token-$name.bin" $v }
+                elseif ($null -ne $v) { WriteJson "input/$token-$name.json" @{ Value = $v } }
+            }
+            $edid = $key.GetValue('EDID', $null)
+            if ($id -like 'DISPLAY\*' -and $edid -is [byte[]] -and $edid.Length -ge 128) {
+                try { $clean = SanitizeEdid $edid; if ($clean) { WriteBytes "display/$token-edid.bin" $clean } } catch { AddIssue 'edid' 'unsanitized-omitted' $_ }
+            }
+        } catch { AddIssue $token 'device-parameters-incomplete' $_ }
+        finally { if ($key) { $key.Close() } }
     }
     ExportCim 'display/controller.json' Win32_VideoController @('Name', 'DriverVersion', 'CurrentHorizontalResolution', 'CurrentVerticalResolution', 'CurrentRefreshRate', 'CurrentBitsPerPixel')
     WriteJson 'display/source-modes.json' @(Cim WmiMonitorListedSupportedSourceModes @('Active', 'PreferredMonitorSourceModeIndex', 'MonitorSourceModes') 'root\wmi' | ForEach-Object {
@@ -781,7 +829,7 @@ Step 'input-display-power' {
             Active = $_.Active; Preferred = $_.PreferredMonitorSourceModeIndex
             Modes = @($_.MonitorSourceModes | Select-Object HorizontalActivePixels, VerticalActivePixels, PixelClockRate, VerticalRefreshRateNumerator, VerticalRefreshRateDenominator,
                 HorizontalBlankingPixels, VerticalBlankingPixels, HorizontalSyncOffset, VerticalSyncOffset, HorizontalSyncPulseWidth, VerticalSyncPulseWidth,
-                HorizontalSyncPolarityType, VerticalSyncPolarityType, ScanLineOrdering)
+                HorizontalPolarityType, VerticalPolarityType, IsInterlaced)
         }
     })
     ExportCim 'power/battery-design.json' BatteryStaticData @('DesignedCapacity', 'Technology', 'Chemistry') 'root\wmi'
@@ -810,7 +858,7 @@ Step 'tools' {
 $estimated = [long]0
 Step 'driver-store' {
     $commands.Add('DriverStore\FileRepository: bound, platform-vendor and firmware-bearing packages copied whole')
-    $bindings = @(Cim Win32_PnPSignedDriver @('DeviceID', 'InfName', 'DriverVersion', 'DriverDate', 'DriverProviderName') | Where-Object { $pnp.ContainsKey($_.DeviceID) })
+    $bindings = @(Cim Win32_PnPSignedDriver @('DeviceID', 'InfName', 'DriverVersion', 'DriverDate', 'DriverProviderName') | Where-Object { $_.DeviceID -and $pnp.ContainsKey($_.DeviceID) })
     WriteJson 'drivers/bindings.json' @($bindings | Select-Object @{ Name = 'Device'; Expression = { Token $_.DeviceID } }, InfName, DriverVersion, DriverDate, DriverProviderName)
     $bound = @{}
     $infMap = @(foreach ($inf in @($bindings | ForEach-Object InfName | Where-Object { $_ } | Sort-Object -Unique)) {
@@ -912,8 +960,8 @@ Step 'driver-store' {
 }
 
 $limits = @(
-    'Raw ACPI tables are kept byte-exact for local use; only MSDM and SLIC are skipped and no SMBIOS, serial, UUID or key is queried.'
-    'Windows returns one table per ACPI signature; duplicates come from the registry or acpidump when they expose them. acpi/coverage.json counts what is missing.'
+    'Raw ACPI tables are kept byte-exact for local use; only MSDM and SLIC are skipped. Structured reports omit serial, UUID and key fields; device identifiers are used internally for correlation.'
+    'Windows returns one table per ACPI signature. Registry or acpidump output may add instances but cannot guarantee completeness; acpi/coverage.json counts gaps visible to Windows.'
     'USB4 routers are recorded from PnP and resources only; hub IOCTLs do not describe USB4 tunnels.'
     'Physical port labels come from the operator. Covering MMIO 0x0a000000 marks the controller expected for the right port; it is not a physical assignment by itself.'
     'Windows resource maps are not the UEFI memory map, the generated ADT or post-boot SMMU ownership.'
@@ -931,7 +979,7 @@ $summary = @(
     "Issues: $($issues.Count)"
 ) + @($issues | ForEach-Object { "  $($_.Area): $($_.Reason)" }) + @('Limits:') + @($limits | ForEach-Object { "  $_" })
 [IO.File]::WriteAllLines((OutPath 'summary.txt'), [string[]]$summary, $utf8)
-$artifacts = @(Get-ChildItem -LiteralPath $out -Recurse -File | ForEach-Object {
+$artifacts = @(Get-ChildItem -LiteralPath $out -Recurse -File -Force | ForEach-Object {
     $name = $_.FullName.Substring($out.Length + 1).Replace('\', '/')
     [pscustomobject]@{ File = $name; Bytes = $_.Length; SHA256 = ArtifactHash $name }
 })
