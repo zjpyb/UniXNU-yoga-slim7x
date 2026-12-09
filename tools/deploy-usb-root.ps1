@@ -1,8 +1,10 @@
+[CmdletBinding(DefaultParameterSetName = 'Deploy')]
 param(
-    [Parameter(Mandatory = $true)][string]$Bundle,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Deploy')][string]$Bundle,
     [Parameter(Mandatory = $true)][ValidatePattern('^[A-Za-z]$')][string]$DataDrive,
     [Parameter(Mandatory = $true)][Guid]$EspId,
-    [Parameter(Mandatory = $true)][ValidatePattern('^[0-9a-f]{7,40}$')][string]$Revision
+    [Parameter(Mandatory = $true, ParameterSetName = 'Deploy')][ValidatePattern('^[0-9a-f]{7,40}$')][string]$Revision,
+    [Parameter(Mandatory = $true, ParameterSetName = 'RecordLayout')][switch]$RecordLayout
 )
 
 $ErrorActionPreference = 'Stop'
@@ -15,16 +17,22 @@ $espRoot = '\\?\Volume{' + $EspId.ToString() + '}\'
 $esp = @(Get-Partition -DiskNumber $disk.Number | Where-Object { $_.AccessPaths -contains $espRoot })
 $espVolume = @(Get-Volume | Where-Object Path -eq $espRoot)
 if ($disk.BusType -ne 'USB' -or $disk.IsBoot -or $disk.IsSystem -or $disk.LogicalSectorSize -ne 512 -or
-    $volume.FileSystem -ne 'exFAT' -or $esp.Count -ne 1 -or $espVolume.Count -ne 1 -or
+    $disk.Size / 512 -gt [uint32]::MaxValue -or $volume.FileSystem -ne 'exFAT' -or $esp.Count -ne 1 -or $espVolume.Count -ne 1 -or
     $esp[0].IsBoot -or $esp[0].IsSystem -or $esp[0].GptType -ne '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}' -or
     $espVolume[0].FileSystem -ne 'FAT32') {
     throw 'Expected the Yoga USB exFAT data partition and its FAT32 EFI partition on the same external disk.'
 }
 
 $media = "${DataDrive}:\UniXNU\macos-27.3-26C5035r"
-$layout = Get-Content -Raw -LiteralPath (Join-Path $media 'usb-media-layout.json') | ConvertFrom-Json
+$layoutPath = Join-Path $media 'usb-media-layout.json'
+if ($RecordLayout) {
+    if (Test-Path -LiteralPath $layoutPath) { throw 'Archive the existing media layout before recording a new one.' }
+} else {
+    $layout = Get-Content -Raw -LiteralPath $layoutPath | ConvertFrom-Json
+}
 $root = Join-Path $media 'root-windows.img'
 $length = (Get-Item -LiteralPath $root).Length
+Write-VolumeCache -DriveLetter $DataDrive
 $clusterBytes = [uint64]$volume.AllocationUnitSize
 
 function Get-ContiguousCluster([string]$Path, [uint64]$Length) {
@@ -41,7 +49,8 @@ function Get-ContiguousCluster([string]$Path, [uint64]$Length) {
 $lcn = Get-ContiguousCluster $root $length
 $sectors = [uint64]($length / 512)
 if ($clusterBytes -lt 4096 -or $length % 4096 -or
-    $layout.partition_offset -ne $partition.Offset -or $layout.root.sectors -ne $sectors -or $layout.root.bytes -ne $length) {
+    (-not $RecordLayout -and ($layout.partition_offset -ne $partition.Offset -or
+        $layout.root.sectors -ne $sectors -or $layout.root.bytes -ne $length))) {
     throw 'The live root image extent differs from the verified media layout.'
 }
 
@@ -57,17 +66,19 @@ try {
 if ([Text.Encoding]::ASCII.GetString($header, 0, 8) -ne 'SHNGROOT' -or
     [BitConverter]::ToUInt64($header, 16) -ne $length -or
     [BitConverter]::ToString($header, 4064, 32).Replace('-', '') -ne $headerHash -or
-    $headerHash -ne $layout.root.manifest_sha256) {
+    (-not $RecordLayout -and $headerHash -ne $layout.root.manifest_sha256)) {
     throw 'USB root manifest readback failed.'
 }
 
-Add-Type -Namespace UniXnuYoga -Name ExternalMedia -MemberDefinition @'
+if (-not ('UniXnuYoga.ExternalMedia' -as [type])) {
+    Add-Type -Namespace UniXnuYoga -Name ExternalMedia -MemberDefinition @'
 [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode, SetLastError=true)]
 public static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string name, uint access, uint sharing,
     System.IntPtr security, uint disposition, uint flags, System.IntPtr template);
 [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode, SetLastError=true)]
 public static extern bool MoveFileEx(string source, string destination, uint flags);
 '@
+}
 $handle = [UniXnuYoga.ExternalMedia]::CreateFile(('\\.\PhysicalDrive' + $disk.Number), 2147483648, 3,
     [IntPtr]::Zero, 3, 0, [IntPtr]::Zero)
 if ($handle.IsInvalid) { throw 'Could not open the identified external USB disk for read-only verification.' }
@@ -84,50 +95,107 @@ try {
     $offset = [uint64]($partition.Offset + $heap + $lcn * $clusterBytes)
     $lba = [uint64]($offset / 512)
     if ($offset % 4096 -or $offset + $length -gt $partition.Offset + $partition.Size -or
-        $lba -ne $layout.root.start_lba) { throw 'External USB root LBA changed.' }
+        -not $lba -or $lba + $sectors -gt [uint32]::MaxValue) { throw 'External USB root range is unsupported.' }
+    if (-not $RecordLayout -and $lba -ne $layout.root.start_lba) { throw 'External USB root LBA changed.' }
     $null = $raw.Seek([int64]$offset, [IO.SeekOrigin]::Begin)
     $first = New-Object byte[] 4096
     if ($raw.Read($first, 0, $first.Length) -ne $first.Length -or
         [Convert]::ToBase64String($first) -cne [Convert]::ToBase64String($header)) {
         throw 'Raw external USB read does not match the root image file.'
     }
-
-    $logPath = Join-Path $media 'kernel-boot-log.bin'
-    $logBlocks = 1027
-    $logLength = $logBlocks * 4096
-    if (-not [IO.File]::Exists($logPath)) {
-        $initial = New-Object byte[] $logLength
-        [Text.Encoding]::ASCII.GetBytes('YOGALOG1').CopyTo($initial, 0)
-        [Guid]::NewGuid().ToByteArray().CopyTo($initial, 8)
-        [BitConverter]::GetBytes([uint32]$logBlocks).CopyTo($initial, 24)
-        $file = [IO.FileStream]::new($logPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
+    if ($RecordLayout) {
+        # Read every window back from the raw extent against the build report before recording it.
+        $report = Get-Content -Raw -LiteralPath (Join-Path $media 'root-windows.json') | ConvertFrom-Json
+        $count = [BitConverter]::ToUInt32($header, 12)
+        if ($report.bytes -ne $length -or $report.manifest_sha256 -ne $headerHash -or
+            [BitConverter]::ToUInt32($header, 8) -ne 1 -or $count -ne 3 -or @($report.windows).Count -ne $count) {
+            throw 'The root image differs from its build report.'
+        }
+        $buffer = New-Object byte[] (8MB)
+        for ($index = 0; $index -lt $count; $index++) {
+            $entry = 24 + 128 * $index
+            $name = [Text.Encoding]::ASCII.GetString($header, $entry, 32).TrimEnd([char]0)
+            $windowOffset = [BitConverter]::ToUInt64($header, $entry + 32)
+            $windowBytes = [BitConverter]::ToUInt64($header, $entry + 40)
+            $expected = [BitConverter]::ToString($header, $entry + 56, 32).Replace('-', '')
+            $window = $report.windows[$index]
+            if ($window.name -cne $name -or $window.offset -ne $windowOffset -or $window.size -ne $windowBytes -or
+                $window.sha256 -ne $expected -or -not $windowBytes -or $windowOffset + $windowBytes -gt $length) {
+                throw "Root window $name differs from its build report."
+            }
+            $null = $raw.Seek([int64]($offset + $windowOffset), [IO.SeekOrigin]::Begin)
+            $hash = [Security.Cryptography.SHA256]::Create()
+            try {
+                for ([int64]$remaining = $windowBytes; $remaining -gt 0; $remaining -= $read) {
+                    $read = $raw.Read($buffer, 0, [int][Math]::Min([int64]$buffer.Length, $remaining))
+                    if (-not $read) { throw "Short raw read of root window $name." }
+                    $null = $hash.TransformBlock($buffer, 0, $read, $null, 0)
+                }
+                $null = $hash.TransformFinalBlock($buffer, 0, 0)
+                if ([BitConverter]::ToString($hash.Hash).Replace('-', '') -ne $expected) {
+                    throw "Raw external USB read of root window $name differs from its digest."
+                }
+            } finally { $hash.Dispose() }
+            Write-Output "Verified raw root window $name"
+        }
+    } else {
+        $logPath = Join-Path $media 'kernel-boot-log.bin'
+        $logBlocks = 1027
+        $logLength = $logBlocks * 4096
+        if (-not [IO.File]::Exists($logPath)) {
+            $initial = New-Object byte[] $logLength
+            [Text.Encoding]::ASCII.GetBytes('YOGALOG1').CopyTo($initial, 0)
+            [Guid]::NewGuid().ToByteArray().CopyTo($initial, 8)
+            [BitConverter]::GetBytes([uint32]$logBlocks).CopyTo($initial, 24)
+            $file = [IO.FileStream]::new($logPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
+            try {
+                $file.Write($initial, 0, $initial.Length)
+                $file.Flush($true)
+            } finally { $file.Dispose() }
+        }
+        if ((Get-Item -LiteralPath $logPath).Length -ne $logLength) { throw 'Unexpected log file size.' }
+        $logHeader = New-Object byte[] 4096
+        $file = [IO.File]::OpenRead($logPath)
         try {
-            $file.Write($initial, 0, $initial.Length)
-            $file.Flush($true)
+            if ($file.Read($logHeader, 0, $logHeader.Length) -ne $logHeader.Length -or
+                [Text.Encoding]::ASCII.GetString($logHeader, 0, 8) -cne 'YOGALOG1' -or
+                [BitConverter]::ToUInt32($logHeader, 24) -ne $logBlocks) { throw 'Invalid USB log file header.' }
         } finally { $file.Dispose() }
+        $logCluster = Get-ContiguousCluster $logPath $logLength
+        $logOffset = [uint64]($partition.Offset + $heap + $logCluster * $clusterBytes)
+        if ($logOffset % 4096 -or $logOffset + $logLength -gt $partition.Offset + $partition.Size -or
+            ($logOffset -lt $offset + $length -and $offset -lt $logOffset + $logLength)) {
+            throw 'USB log extent exceeds its partition or overlaps the root image.'
+        }
+        $null = $raw.Seek([int64]$logOffset, [IO.SeekOrigin]::Begin)
+        if ($raw.Read($first, 0, $first.Length) -ne $first.Length -or
+            [Convert]::ToBase64String($first) -cne [Convert]::ToBase64String($logHeader)) {
+            throw 'Raw external USB read does not match the log file header.'
+        }
+        $logLba = [uint64]($logOffset / 512)
+        $logId = [BitConverter]::ToString($logHeader, 8, 16).Replace('-', '').ToLowerInvariant()
     }
-    if ((Get-Item -LiteralPath $logPath).Length -ne $logLength) { throw 'Unexpected log file size.' }
-    $logHeader = New-Object byte[] 4096
-    $file = [IO.File]::OpenRead($logPath)
-    try {
-        if ($file.Read($logHeader, 0, $logHeader.Length) -ne $logHeader.Length -or
-            [Text.Encoding]::ASCII.GetString($logHeader, 0, 8) -cne 'YOGALOG1' -or
-            [BitConverter]::ToUInt32($logHeader, 24) -ne $logBlocks) { throw 'Invalid USB log file header.' }
-    } finally { $file.Dispose() }
-    $logCluster = Get-ContiguousCluster $logPath $logLength
-    $logOffset = [uint64]($partition.Offset + $heap + $logCluster * $clusterBytes)
-    if ($logOffset % 4096 -or $logOffset + $logLength -gt $partition.Offset + $partition.Size -or
-        ($logOffset -lt $offset + $length -and $offset -lt $logOffset + $logLength)) {
-        throw 'USB log extent exceeds its partition or overlaps the root image.'
-    }
-    $null = $raw.Seek([int64]$logOffset, [IO.SeekOrigin]::Begin)
-    if ($raw.Read($first, 0, $first.Length) -ne $first.Length -or
-        [Convert]::ToBase64String($first) -cne [Convert]::ToBase64String($logHeader)) {
-        throw 'Raw external USB read does not match the log file header.'
-    }
-    $logLba = [uint64]($logOffset / 512)
-    $logId = [BitConverter]::ToString($logHeader, 8, 16).Replace('-', '').ToLowerInvariant()
 } finally { $raw.Dispose() }
+
+if ($RecordLayout) {
+    $record = [ordered]@{
+        partition_offset = [uint64]$partition.Offset
+        root = [ordered]@{
+            start_lba = $lba
+            sectors = $sectors
+            bytes = [uint64]$length
+            manifest_sha256 = $headerHash.ToLowerInvariant()
+        }
+    }
+    $json = [Text.Encoding]::UTF8.GetBytes(($record | ConvertTo-Json) + "`n")
+    $output = [IO.File]::Open($layoutPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try {
+        $output.Write($json, 0, $json.Length)
+        $output.Flush($true)
+    } finally { $output.Dispose() }
+    Write-Output "Recorded $layoutPath on USB disk $($disk.Number), root LBA $lba for $sectors sectors."
+    return
+}
 
 $bundleRoot = (Resolve-Path -LiteralPath $Bundle).ProviderPath
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $bundleRoot 'manifest.json') | ConvertFrom-Json
