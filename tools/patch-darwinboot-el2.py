@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Add the Yoga watchdog, EFI boot log, and EL2-to-EL1 handoff to DarwinBoot."""
+"""Add the Yoga watchdog, EFI boot log, EL2-to-EL1 handoff, and boot identity to DarwinBoot."""
 import argparse
+import shutil
 from pathlib import Path
 
 DARWINBOOT_C_OLD = """  if ((Request->KextCount != 0) || (Request->DeviceTree != NULL) || (Request->DeviceTreeSize != 0) ||
@@ -116,6 +117,46 @@ WATCHDOG_TEST = """  EarlyReset = DarwinBootArgDisabled (CommandLine, "yoga-earl
   OutsideBytes = 0;
   Root = NULL;
   Image = NULL;"""
+
+ADT_SUFFIX = 'StrCatS (TreePath, Length / sizeof (CHAR16) + 11, L".adt");'
+ADT_SUFFIX_YOGA = ('StrCatS (TreePath, Length / sizeof (CHAR16) + 11,\n'
+                   '           DarwinBootArgDisabled (CommandLine, "yoga-nvram=v3") ? L".v3.adt" : L".adt");')
+ADT_NODE_DECL = "STATIC\nBOOLEAN\nAdtNode ("
+BOOT_IDENTITY = r"""// Apply EFI\UniXNU\Identity.bin of the boot volume when the tree carries the identity slots (YogaIdentity.h).
+STATIC
+VOID
+YogaBootIdentity (EFI_HANDLE Volume, EFI_FILE_PROTOCOL *Root, UINT8 *Tree, UINTN TreeSize)
+{
+  YOGA_IDENTITY_SLOTS  Slots;
+  VOID                 *File;
+  UINTN                FileSize;
+  EFI_STATUS           Status;
+  CONST CHAR8          *Result;
+  CHAR8                Line[48];
+
+  Result = YogaIdentitySlots (Tree, TreeSize, &Slots);
+  if ((Result != NULL) && (AsciiStrCmp (Result, "none") == 0)) { return; }
+  if (Result == NULL) {
+    Status = ReadFile (Root, L"EFI\\UniXNU\\Identity.bin", YOGA_IDENTITY_BYTES, &File, &FileSize);
+    if (Status == EFI_NOT_FOUND) {
+      Result = "absent";
+    } else if (Status == EFI_BAD_BUFFER_SIZE) {
+      Result = "size";
+    } else if (EFI_ERROR (Status)) {
+      Result = "read";
+    } else {
+      Result = YogaIdentityApply (&Slots, File, FileSize);
+      ZeroMem (File, FileSize);
+      FreePool (File);
+    }
+  }
+  AsciiSPrint (Line, sizeof (Line), "identity %a", Result);
+  Print (L"YOGA: %a\n", Line);
+  (VOID)YogaAppendBootLog (Volume, Line);
+}
+
+"""
+ADT_CHECKED = '(Offset != TreeSize)) { Status = EFI_COMPROMISED_DATA; goto Fail; }'
 
 ENTRY_LOG = '  Print (L"DARWINBOOT: inputs validated; exiting boot services\\n");'
 ARM_WATCHDOG = """  // The explicit reset diagnostic can use APSS on firmware that starts at EL2.
@@ -320,6 +361,7 @@ def main():
     driver_dir = args.driver_dir.resolve() / 'DarwinBootPkg/Driver'
     c_path = driver_dir / 'DarwinBoot.c'
     entry_path = driver_dir / 'Entry.S'
+    inf_path = driver_dir / 'DarwinBoot.inf'
     c_source = c_path.read_text(encoding='utf-8')
     entry_source = entry_path.read_text(encoding='utf-8')
 
@@ -327,6 +369,10 @@ def main():
         (ENTER_DECL, ENTER_DECL_YOGA),
         (DARWINBOOT_C_OLD, DARWINBOOT_C_NEW),
         (READ_FILE_DECL, BOOT_LOG + READ_FILE_DECL),
+        ('#include "LoaderInputs.h"', '#include "LoaderInputs.h"\n#include "YogaIdentity.h"'),
+        (ADT_NODE_DECL, BOOT_IDENTITY + ADT_NODE_DECL),
+        (ADT_SUFFIX, ADT_SUFFIX_YOGA),
+        (ADT_CHECKED, ADT_CHECKED + '\n  YogaBootIdentity (Request->Volume, Root, Tree, TreeSize);'),
         ('ReadFile (Root, TreePath, SIZE_128MB, &Policies, &PolicySize)',
          'ReadFile (Root, TreePath, 144 * SIZE_1MB, &Policies, &PolicySize)'),
         (BOOT_ARGS_END, WATCHDOG_TEST),
@@ -361,9 +407,13 @@ def main():
     entry_source = replace_once(entry_path, entry_source, 'ASM_FUNC(DarwinCurrentEl)',
                                 WATCHDOG_ASM + 'ASM_FUNC(DarwinCurrentEl)')
     entry_source = replace_once(entry_path, entry_source, ENTRY_S_OLD, ENTRY_S_NEW)
+    inf_source = replace_once(inf_path, inf_path.read_text(encoding='utf-8'),
+                              '  LoaderInputs.h\n', '  LoaderInputs.h\n  YogaIdentity.h\n')
+    shutil.copy2(Path(__file__).resolve().parent / 'darwinboot/YogaIdentity.h', driver_dir / 'YogaIdentity.h')
     c_path.write_text(c_source, encoding='utf-8')
+    inf_path.write_text(inf_source, encoding='utf-8')
     entry_path.write_text(entry_source, encoding='utf-8')
-    print(f'Patched DarwinBoot in {driver_dir} for APSS watchdog and EL2 handoff')
+    print(f'Patched DarwinBoot in {driver_dir} for APSS watchdog, EL2 handoff and boot identity')
 
 
 if __name__ == '__main__':

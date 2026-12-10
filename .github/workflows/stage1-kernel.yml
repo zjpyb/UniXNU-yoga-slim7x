@@ -111,6 +111,13 @@ jobs:
           cd ../prelink-out
           shasum -a 256 kernel.prelinked.macho > SHA256SUMS
 
+      - name: Test the DarwinBoot boot identity
+        run: |
+          set -euo pipefail
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -o "$RUNNER_TEMP/identity-host" UniXNU-yoga-slim7x/tools/darwinboot/identity-host.c
+          "$RUNNER_TEMP/identity-host"
+
       - name: Build UniXNU.efi and EL2-capable DarwinBoot.efi
         run: |
           set -euo pipefail
