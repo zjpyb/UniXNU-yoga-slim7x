@@ -29,6 +29,8 @@ findings = [
   "The native USB root payload requests contiguous-hint handling suitable for the 4 KiB lockdown mappings.",
   "The Yoga boot arguments enable the native SS1 CDC debug console via yoga-usb-cdc=1.",
   "The macOS 27.3 override presents Mac17,13 (K114sAP, board-id 0x14) instead of Mac17,11. The 26C5035r BuildManifest gives both the same kernelcache, trust caches and OS images. Hardware validation is pending.",
+  "stage1-kernel.yml runs the DarwinBoot identity host test before building DarwinBoot and, after packing, requires the default ADT to carry no identity slots and applies a synthetic identity to the V3 ADT.",
+  ".gitignore excludes Identity.bin and its staging file in any letter case.",
 ]
 completion = ["Source pins resolve cleanly, porting-record check passes, and Stage 1 macOS 27.3 kernel builds in CI."]
 limits = ["Initial Stage 1 bring-up; storage, GPU, Wi-Fi/BT, and I2C-HID are staged for subsequent milestones."]
@@ -108,6 +110,7 @@ findings = [
   "On Yoga, build 941c884c37a0 displayed orange and white. The yellow marker after PE_init_platform(FALSE) was absent.",
   "The default kernel keeps the entry markers and panic screen during the full CPU and memory bring-up.",
   "The ESP packer's identity and manifest change leaves the display payload and panic screen unchanged.",
+  "The V3 identity entry boots the same kernel and panic screen with the default arguments plus yoga-nvram=v3, so the display payload is unchanged.",
 ]
 completion = ["Kernel console and macOS WindowServer scanout present cleanly."]
 limits = ["Pending Stage 1 hardware boot."]
