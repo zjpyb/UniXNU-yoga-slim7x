@@ -148,6 +148,9 @@ jobs:
             --root-policies "$UNIXNU_OUT_DIR/tree/build/sheng-source-storage/root-policies.bin" \
             --data-seed "$RUNNER_TEMP/yoga-data.dbr" \
             --output-dir stage1-out
+          "$RUNNER_TEMP/identity-host" stage1-out/esp/EFI/UniXNU/Payloads/kernel.macho.adt \
+            stage1-out/esp/EFI/UniXNU/Payloads/kernel.macho.v3.adt "$RUNNER_TEMP/applied.adt"
+          python3 UniXNU-yoga-slim7x/tools/darwinboot/check-v3-adt.py --applied "$RUNNER_TEMP/applied.adt"
           mkdir -p stage1-out/logs
           find "$UNIXNU_OUT_DIR/logs" -maxdepth 2 -name '*.log' -exec cp {} stage1-out/logs/ \; || true
 

@@ -56,6 +56,7 @@ findings = [
   "The Stage 1 deployment bundle includes the panic font notice and a SHA-256 manifest. The Windows script accepts a FAT32 EFI System Partition on external USB and verifies the copied files by readback.",
   "The USB bundle uses DarwinBoot's standard fileset, RootPolicies and PackedRAMDisk handoffs. It stages a new payload folder on the same USB disk and only switches the menu after readback.",
   "tools/pack-stage1-esp.py takes the platform seed from --unique-chip-id, UNIXNU_UNIQUE_CHIP_ID or the unixnu.local.toml of the UniXNU checkout, in that order, and falls back to the public development seed with a warning. The ADT carries the seed; manifest.json records only its source and SHA-256.",
+  "The USB menu adds a non-default entry with the same kernel and yoga-nvram=v3, which makes DarwinBoot read kernel.macho.v3.adt. That ADT replaces the CHRP proxy with an empty 64 KiB IONVRAMV3Handler bank and nvram-raw=0, and adds the inert slots yoga-identity-mac, yoga-identity-serial and yoga-identity-mlb. The default entry and its ADT are unchanged.",
   "With those slots present, DarwinBoot reads EFI\\UniXNU\\Identity.bin (DRID v2, 64 bytes) from the boot volume. A valid file replaces /chosen/unique-chip-id, fills and renames the slots to mac-address-wifi0, serial-number and mlb-serial-number, and writes MLB and ROM to the bank under GUID 4D1EDE05-38C7-4A6A-9CC6-4BCCA8B38C14. Every field is checked before the first write, so a missing or invalid file leaves the packaged tree and seed in place. The tree size and the offsets DarwinBoot recorded do not change.",
 ]
 completion = ["DarwinBoot validates kernel/ADT/trustcache and hands off at EL1 with GOP framebuffer active."]
@@ -292,6 +293,8 @@ findings = [
   "tools/collect-windows-inventory.ps1 takes a read-only Windows inventory to an external disk in one run: raw ACPI tables except MSDM and SLIC, USB controller, hub and port properties with the controller covering MMIO 0x0a000000, PnP resources, the physical memory resource map, and whole candidate DriverStore packages with hashes and a proprietary-files draft. It has passed parsing, PSScriptAnalyzer and C# 5 compilation on macOS but has not yet run on Windows.",
   "tools/deploy-usb-root.ps1 -RecordLayout creates usb-media-layout.json once on the final USB disk. It flushes the data volume, requires a single exFAT extent within the 32-bit READ(10) range, and reads all three windows back from the raw disk against root-windows.json. Deployment re-measures the extent and compares it with that record. The change has only been parsed on macOS.",
   "manifest.json records the OS profile, Apple model, IPSW identity and platform seed source of each bundle.",
+  "The packer checks kernel.macho.v3.adt against the IONVRAMV3Handler import rules and refuses an output directory that holds Identity.bin. CI tests the identity code with synthetic identities before building DarwinBoot and applies one to the packaged V3 ADT afterwards. The manifest seed fields describe the packaged fallback seed.",
+  "The USB deploy script copies kernel.macho.v3.adt, adds the USB root arguments to both XNU entries, and leaves EFI\\UniXNU\\Identity.bin untouched.",
 ]
 completion = ["CI produces verified DTB, DarwinBoot.efi, and macOS 27.3 kernelcache."]
 limits = ["Verified build and archive from CI; hardware boot and reset are pending."]

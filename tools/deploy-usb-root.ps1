@@ -205,7 +205,7 @@ $deployment = 'Payloads\UsbRoot-' + $Revision
 $installed = $espRoot + 'EFI\UniXNU\' + $deployment
 $source = Join-Path $bundleRoot 'esp\EFI\UniXNU\Payloads'
 $configSource = Join-Path $bundleRoot 'esp\EFI\UniXNU\unixnu.toml'
-$files = @('DarwinBoot.efi', 'kernel.macho', 'kernel.macho.adt', 'kernel.macho.crypto-hmac.json',
+$files = @('DarwinBoot.efi', 'kernel.macho', 'kernel.macho.adt', 'kernel.macho.v3.adt', 'kernel.macho.crypto-hmac.json',
            'kernel.macho.vroot', 'scratch-data.img')
 foreach ($name in $files) {
     $property = $manifest.sha256.PSObject.Properties["esp/EFI/UniXNU/Payloads/$name"]
@@ -218,10 +218,12 @@ if ((Get-FileHash -LiteralPath $configSource).Hash -ne $configDigest) { throw 'C
 
 $config = [IO.File]::ReadAllText($configSource)
 $config = $config.Replace('Payloads/', ($deployment.Replace('\', '/') + '/'))
-$arg = 'args = "' + $manifest.boot_args + '"'
-if ([regex]::Matches($config, [regex]::Escape($arg)).Count -ne 1) { throw 'Unexpected CI boot arguments.' }
 $storageArgs = "yoga-usb-root-lba=$lba yoga-usb-root-sectors=$sectors yoga-usb-log-lba=$logLba yoga-usb-log-id=$logId"
-$config = $config.Replace($arg, ('args = "' + $manifest.boot_args + ' ' + $storageArgs + '"'))
+foreach ($entryArgs in @($manifest.boot_args, ($manifest.boot_args + ' yoga-nvram=v3'))) {
+    $arg = 'args = "' + $entryArgs + '"'
+    if ([regex]::Matches($config, [regex]::Escape($arg)).Count -ne 1) { throw 'Unexpected CI boot arguments.' }
+    $config = $config.Replace($arg, ('args = "' + $entryArgs + ' ' + $storageArgs + '"'))
+}
 
 $null = [IO.Directory]::CreateDirectory($installed)
 foreach ($name in $files) {
