@@ -85,3 +85,24 @@ data_gib = 64
 skip_setup = false
 boot_shims = false
 gpu_addon = false
+
+# Mac17,13 (K114sAP) shares the 26C5035r kernelcache, trust caches and OS images with the profile's Mac17,11.
+[os_overrides."macos-27.3-26C5035r".ipsw]
+product = "Mac17,13"
+device_class = "k114sap"
+board_id = 0x14
+
+[os_overrides."macos-27.3-26C5035r".adt.root.string]
+model = "Mac17,13"
+target-type = "K114s"
+target-sub-type = "K114sAP"
+compatible = "K114sAP"
+
+[os_overrides."macos-27.3-26C5035r".adt.chosen.u32]
+board-id = 0x14
+
+[os_overrides."macos-27.3-26C5035r".adt.product.string]
+fdr-product-type = "Mac17,13"
+sub-product-type = "Mac17,13"
+unique-model = "K114sAP"
+compatible-device-fallback = "Mac17,9"

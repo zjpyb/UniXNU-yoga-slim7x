@@ -28,6 +28,7 @@ findings = [
   "The ESP workflow pins the UniXNU ADT generator that exports Apple interrupt-controller phandles.",
   "The native USB root payload requests contiguous-hint handling suitable for the 4 KiB lockdown mappings.",
   "The Yoga boot arguments enable the native SS1 CDC debug console via yoga-usb-cdc=1.",
+  "The macOS 27.3 override presents Mac17,13 (K114sAP, board-id 0x14) instead of Mac17,11. The 26C5035r BuildManifest gives both the same kernelcache, trust caches and OS images. Hardware validation is pending.",
 ]
 completion = ["Source pins resolve cleanly, porting-record check passes, and Stage 1 macOS 27.3 kernel builds in CI."]
 limits = ["Initial Stage 1 bring-up; storage, GPU, Wi-Fi/BT, and I2C-HID are staged for subsequent milestones."]
@@ -75,6 +76,7 @@ findings = [
   "The USB root profile continues to use all 12 affinity entries and the 19.2 MHz counter. The transport uses that counter for polling timeouts.",
   "The early log writer runs after IOKit initializes and local interrupts are enabled on the XNU boot thread.",
   "The CDC takeover and final polled panic drain use the same 19.2 MHz architectural counter for their time limits.",
+  "The Mac17,13 identity override leaves the CPU configuration unchanged. CPU bring-up on hardware remains pending.",
 ]
 completion = ["All 12 Oryon cores initialize and timer/IPI delivery is stable."]
 limits = ["Pending Stage 1 hardware boot."]
@@ -158,6 +160,7 @@ findings = [
   "DarwinBoot hands off the packed APFS Data seed and signed hash tables with the USB fileset inside the existing boot window.",
   "After correcting the interrupt provider, Yoga reached MAC policy initialization and hit the arm_vm_init contiguous-hint assertion. The next payload sets use_contiguous_hint=0 during this 4 KiB bring-up.",
   "In Yoga WSL QEMU 8.2.2, enabling the fixture's volatile NVRAM and the Yoga profile's SHA-384 setting allowed both f269aaf variants past AppleImage4. With Cortex-A710, the hint-disabled boot returned from arm_vm_prot_finalize. The initial hint-enabled run stopped earlier on a preemption timer assertion, so it did not reproduce the bare-metal page-table assertion.",
+  "The Mac17,13 identity override leaves the memory configuration unchanged. Memory adoption on hardware remains unverified.",
 ]
 completion = ["Full physical RAM reported by sysctl hw.memsize."]
 limits = ["Pending Stage 1 hardware boot."]
