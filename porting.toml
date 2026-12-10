@@ -55,6 +55,7 @@ findings = [
   "Build 0b1a04bb187c reported EL1, MIDR 0x512F0011, MPIDR 0x80000000, physical base 0x880004000 and a 6 GiB window before reaching the magenta marker on Yoga.",
   "The Stage 1 deployment bundle includes the panic font notice and a SHA-256 manifest. The Windows script accepts a FAT32 EFI System Partition on external USB and verifies the copied files by readback.",
   "The USB bundle uses DarwinBoot's standard fileset, RootPolicies and PackedRAMDisk handoffs. It stages a new payload folder on the same USB disk and only switches the menu after readback.",
+  "tools/pack-stage1-esp.py takes the platform seed from --unique-chip-id, UNIXNU_UNIQUE_CHIP_ID or the unixnu.local.toml of the UniXNU checkout, in that order, and falls back to the public development seed with a warning. The ADT carries the seed; manifest.json records only its source and SHA-256.",
 ]
 completion = ["DarwinBoot validates kernel/ADT/trustcache and hands off at EL1 with GOP framebuffer active."]
 limits = ["The revised Stage 1 kernel needs hardware verification beyond the magenta marker."]
@@ -103,6 +104,7 @@ findings = [
   "On Yoga, build 4ad9b16618e9 displayed both red and cyan. The upper row now marks entry into the C function in orange, completion of image rebasing in white, and return from the first PE_init_platform call in yellow.",
   "On Yoga, build 941c884c37a0 displayed orange and white. The yellow marker after PE_init_platform(FALSE) was absent.",
   "The default kernel keeps the entry markers and panic screen during the full CPU and memory bring-up.",
+  "The ESP packer's identity and manifest change leaves the display payload and panic screen unchanged.",
 ]
 completion = ["Kernel console and macOS WindowServer scanout present cleanly."]
 limits = ["Pending Stage 1 hardware boot."]
@@ -250,6 +252,7 @@ findings = [
   "CDC register mapping and DMA address translation use two helpers compiled inside the source kernel, so the archive does not depend on declarations hidden by the SDK-facing headers.",
   "Boot stage records cover IOKit entry, left CDC, right USB logging, and both sides of page-table finalization. When neither transport delivers a panic, the source console draws the first formatted panic and last stage at four times normal glyph size on the Yoga panel and holds the frame.",
   "Yoga WSL QEMU 8.2.2 with Cortex-A710 reproduced arm_vm_init.c:1376 with use_contiguous_hint=1. The same kernel returned from arm_vm_prot_finalize with use_contiguous_hint=0. Hardware confirmation is pending.",
+  "Build logs no longer print the raw platform seed: the printed manifest names its source and SHA-256.",
 ]
 completion = ["Early boot logs captured cleanly for every stage."]
 limits = ["XNU USB persistence depends on the controller and the external log extent becoming available. The writer preserves the first and last MiB if the log exceeds 2 MiB. CDC preserves console output from before enumeration once the native poller starts; failures before that startup point cannot be transmitted by the poller."]
@@ -286,6 +289,7 @@ findings = [
   "tools/capture-yoga-cdc.ps1 writes a separate raw CDC capture and listener log on the x86 host; it identifies the USB device using the UniXNU CDC serial string.",
   "tools/collect-windows-inventory.ps1 takes a read-only Windows inventory to an external disk in one run: raw ACPI tables except MSDM and SLIC, USB controller, hub and port properties with the controller covering MMIO 0x0a000000, PnP resources, the physical memory resource map, and whole candidate DriverStore packages with hashes and a proprietary-files draft. It has passed parsing, PSScriptAnalyzer and C# 5 compilation on macOS but has not yet run on Windows.",
   "tools/deploy-usb-root.ps1 -RecordLayout creates usb-media-layout.json once on the final USB disk. It flushes the data volume, requires a single exFAT extent within the 32-bit READ(10) range, and reads all three windows back from the raw disk against root-windows.json. Deployment re-measures the extent and compares it with that record. The change has only been parsed on macOS.",
+  "manifest.json records the OS profile, Apple model, IPSW identity and platform seed source of each bundle.",
 ]
 completion = ["CI produces verified DTB, DarwinBoot.efi, and macOS 27.3 kernelcache."]
 limits = ["Verified build and archive from CI; hardware boot and reset are pending."]

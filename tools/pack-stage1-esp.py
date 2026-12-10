@@ -8,6 +8,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tomllib
 import zipfile
 from pathlib import Path
 
@@ -57,6 +58,22 @@ foreach ($source in Get-ChildItem -LiteralPath (Join-Path $sourceRoot 'EFI') -Re
 Write-Host "Safely eject ${DriveLetter}: after verifying the bundle manifest."
 '''
 
+DEVELOPMENT_SEED = '0x1122334455667788'
+
+
+def platform_seed(explicit, unixnu_root):
+    """The platform seed and its source, in UniXNU's order; the public development seed when none is configured."""
+    if explicit is not None:
+        return explicit, 'argument'
+    if os.environ.get('UNIXNU_UNIQUE_CHIP_ID'):
+        return os.environ['UNIXNU_UNIQUE_CHIP_ID'], 'environment'
+    local = unixnu_root / 'unixnu.local.toml'
+    if local.is_file():
+        value = tomllib.loads(local.read_text(encoding='utf-8')).get('build', {}).get('unique_chip_id')
+        if value is not None:
+            return value, 'unixnu.local.toml'
+    return DEVELOPMENT_SEED, 'development'
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -68,7 +85,7 @@ def main():
     parser.add_argument('--root-policies', type=Path)
     parser.add_argument('--data-seed', type=Path)
     parser.add_argument('--output-dir', required=True, type=Path)
-    parser.add_argument('--unique-chip-id', default='0x1122334455667788')
+    parser.add_argument('--unique-chip-id')
     args = parser.parse_args()
     usb_root = args.root_policies is not None
     if usb_root != (args.data_seed is not None):
@@ -84,6 +101,15 @@ def main():
                 parser.error('USB root requires a packed Data seed')
 
     unixnu_root = args.unixnu_root.resolve()
+    seed, seed_source = platform_seed(args.unique_chip_id, unixnu_root)
+    try:
+        seed_value = int(seed, 16)
+    except (TypeError, ValueError):
+        seed_value = 0
+    if not 0 < seed_value < 1 << 64:
+        parser.error(f'The platform seed from {seed_source} must be a nonzero u64 hexadecimal string')
+    if seed_source == 'development':
+        print('Using the public development platform seed', file=sys.stderr)
     device_root = args.device_root.resolve()
     out_dir = args.output_dir.resolve()
     esp_dir = out_dir / 'esp'
@@ -111,7 +137,7 @@ def main():
     sys.path.insert(0, str(unixnu_root / 'scripts'))
     from unixnu import devicetree  # noqa: E402
 
-    adt_bytes = devicetree.generate(dtb_path, board_config, unique_chip_id=args.unique_chip_id,
+    adt_bytes = devicetree.generate(dtb_path, board_config, unique_chip_id=seed,
                                    root_policies=usb_root, data=usb_root)
 
     shutil.copy2(args.unixnu_efi, boot_dir / 'BOOTAA64.EFI')
@@ -199,7 +225,13 @@ def main():
     manifest = {
         'boot_args': kernel_args,
         'usb_root_extent_required': usb_root,
-        'unique_chip_id': args.unique_chip_id,
+        'identity': {
+            'os_profile': board_config['board']['os_profile'],
+            'model': board_config['adt']['root']['string']['model'],
+            'ipsw': {key: board_config['ipsw'][key] for key in ('product', 'build', 'device_class', 'chip_id', 'board_id')},
+            'seed_source': seed_source,
+            'seed_sha256': hashlib.sha256(struct.pack('<Q', seed_value)).hexdigest(),
+        },
         'files': {p.relative_to(out_dir).as_posix(): p.stat().st_size for p in files},
         'sha256': hashes,
     }
