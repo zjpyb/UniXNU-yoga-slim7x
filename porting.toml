@@ -39,7 +39,7 @@ evidence = []
 id = "firmware"
 status = "planned"
 components = ["DarwinBoot"]
-paths = ["proprietary-files.txt", "dts/**", "tools/patch-darwinboot-el2.py", "tools/pack-stage1-esp.py", "tools/darwinboot/**"]
+paths = ["proprietary-files.txt", "dts/**", "tools/patch-darwinboot-el2.py", "tools/pack-stage1-esp.py", "tools/darwinboot/**", "tools/set-yoga-identity.ps1"]
 inputs = ["Stock Lenovo ARM64 UEFI firmware with GOP 2944x1840 eDP scanout and external USB ESP (Disk 1 Partition 2)."]
 configuration = ["Boot UniXNU.efi / Payloads/DarwinBoot.efi directly from external USB ESP without modifying internal NVMe."]
 procedure = ["Build DarwinBoot.efi and verify UEFI handoff to EL1 kernel entry."]
@@ -58,6 +58,7 @@ findings = [
   "tools/pack-stage1-esp.py takes the platform seed from --unique-chip-id, UNIXNU_UNIQUE_CHIP_ID or the unixnu.local.toml of the UniXNU checkout, in that order, and falls back to the public development seed with a warning. The ADT carries the seed; manifest.json records only its source and SHA-256.",
   "The USB menu adds a non-default entry with the same kernel and yoga-nvram=v3, which makes DarwinBoot read kernel.macho.v3.adt. That ADT replaces the CHRP proxy with an empty 64 KiB IONVRAMV3Handler bank and nvram-raw=0, and adds the inert slots yoga-identity-mac, yoga-identity-serial and yoga-identity-mlb. The default entry and its ADT are unchanged.",
   "With those slots present, DarwinBoot reads EFI\\UniXNU\\Identity.bin (DRID v2, 64 bytes) from the boot volume. A valid file replaces /chosen/unique-chip-id, fills and renames the slots to mac-address-wifi0, serial-number and mlb-serial-number, and writes MLB and ROM to the bank under GUID 4D1EDE05-38C7-4A6A-9CC6-4BCCA8B38C14. Every field is checked before the first write, so a missing or invalid file leaves the packaged tree and seed in place. The tree size and the offsets DarwinBoot recorded do not change.",
+  "tools/set-yoga-identity.ps1 creates or updates Identity.bin on the external ESP from Windows without echoing values and keeps an existing ECID unless -ReplaceEcid is given. It has not run on Windows yet.",
 ]
 completion = ["DarwinBoot validates kernel/ADT/trustcache and hands off at EL1 with GOP framebuffer active."]
 limits = ["The revised Stage 1 kernel needs hardware verification beyond the magenta marker."]
