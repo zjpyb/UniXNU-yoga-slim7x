@@ -24,11 +24,11 @@ jobs:
           path: UniXNU-yoga-slim7x
           persist-credentials: false
 
-      - name: Check out ccmd16/UniXNU
+      - name: Check out zjpyb/UniXNU
         uses: actions/checkout@v4
         with:
-          repository: ccmd16/UniXNU
-          ref: 6f346bb4616a5e04e97f7d8fbc5d6a301fb2e7f4
+          repository: zjpyb/UniXNU
+          ref: 87444209b1535915fd6abba5b2d20f981c324047
           path: UniXNU
           persist-credentials: false
 
@@ -60,6 +60,10 @@ jobs:
       - name: Check Format 2 porting record
         working-directory: UniXNU
         run: python3 scripts/porting-record.py check --device ../UniXNU-yoga-slim7x
+
+      - name: Test the ADT interrupt provider conversion
+        working-directory: UniXNU
+        run: python3 -m unittest tests/build/test_devicetree.py
 
       - name: Resolve defconfig, fetch components & IPSW members, assemble tree
         working-directory: UniXNU

@@ -26,6 +26,7 @@ findings = [
   "The Data seed workflow uses the same 26C5035r System image as the external root media and verifies its SHA-256 before seeding.",
   "The USB root build requires the external disk extent and the source storage archive. CI checks for APFS and IOStorageFamily in the prelinked closure.",
   "The ESP workflow pins the UniXNU ADT generator that exports Apple interrupt-controller phandles.",
+  "Both workflows check out zjpyb/UniXNU. Stage 1 pins branch yoga-slim7x: official 7b12379, the AAPL,phandle export and a generator check that rejects interrupt parents XNU cannot resolve. Stage 1 runs that check's test. The Data seed workflow keeps tool revision 0ae5817.",
   "The native USB root payload requests contiguous-hint handling suitable for the 4 KiB lockdown mappings.",
   "The default startup uses the framebuffer. The native SS1 CDC console is available with yoga-early-usb-debug=1 and yoga-usb-cdc=1.",
   "The macOS 27.3 override presents Mac17,13 (K114sAP, board-id 0x14) instead of Mac17,11. The 26C5035r BuildManifest gives both the same kernelcache, trust caches and OS images. Hardware validation is pending.",
