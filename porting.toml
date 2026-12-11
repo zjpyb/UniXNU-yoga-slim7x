@@ -305,7 +305,7 @@ evidence = []
 id = "packaging"
 status = "planned"
 components = ["XnuPrelink"]
-paths = ["scripts/package.sh", ".github/workflows/package.yml", ".github/workflows/stage1-kernel.yml", "tools/**", "patches/armcpu/**", "patches/armdtplatform/**", "patches/unixnu/**"]
+paths = ["scripts/package.sh", ".github/workflows/package.yml", ".github/workflows/stage1-kernel.yml", ".github/workflows/windows-tools.yml", "tools/**", "patches/armcpu/**", "patches/armdtplatform/**", "patches/unixnu/**"]
 inputs = ["UniXNU Format 2 packaging and macos-26 GitHub Actions CI."]
 configuration = ["stage1-kernel.yml validates the porting record, signs and validates the pinned IPSW windows, prelinks the native EL1 4 KiB kernel, and packages it with the EFI loaders, verified policy bundle and Data seed."]
 procedure = ["Run stage1-kernel.yml and porting-record.yml on every push to main."]
@@ -335,6 +335,7 @@ findings = [
   "The packer checks kernel.macho.v3.adt against the IONVRAMV3Handler import rules and refuses an output directory that holds Identity.bin. CI tests the identity code with synthetic identities before building DarwinBoot and applies one to the packaged V3 ADT afterwards. The manifest seed fields describe the packaged fallback seed.",
   "The USB deploy script copies kernel.macho.v3.adt, adds the USB root arguments to both XNU entries, and leaves EFI\\UniXNU\\Identity.bin untouched.",
   "scripts/package.sh runs unixnu release, whose pack step always builds an Android boot image from a Mu-Silicium firmware volume (UniXNU scripts/unixnu/cli.py cmd_release calls cmd_bootimg). The stock UEFI external ESP route cannot produce its artifact through it, so stage1-kernel.yml is the build of record.",
+  "windows-tools.yml parses every tools/*.ps1 with Windows PowerShell 5.1, runs PSScriptAnalyzer at error severity, compiles each Add-Type made only of source parameters and string constants, and unit-tests the FirmwareBoot load option encoder and decoder without touching firmware variables or disks.",
 ]
 completion = ["CI produces verified DTB, DarwinBoot.efi, and macOS 27.3 kernelcache."]
 limits = ["Verified build and archive from CI; hardware boot and reset are pending.", "package.yml is still the unmodified template, and unixnu.lock is not committed; the CI fetch step resolves sources on each run."]
