@@ -39,7 +39,7 @@ findings = [
 ]
 completion = ["Source pins resolve cleanly, porting-record check passes, and Stage 1 macOS 27.3 kernel builds in CI."]
 limits = ["Initial Stage 1 bring-up; storage, GPU, Wi-Fi/BT, and I2C-HID are staged for subsequent milestones."]
-next_action = ["Run Stage 1 GitHub Actions workflow on macos-26 to build DarwinBoot + 4 KiB EL1 macOS 27.3 kernel."]
+next_action = ["Build and verify the kernel, prelink, EFI loaders and ESP on the build host; start ci.yml by hand for the clean build check after a pin or toolchain change."]
 evidence = []
 
 [[area]]
@@ -343,7 +343,7 @@ findings = [
   "manifest.json records the OS profile, Apple model, IPSW identity and platform seed source of each bundle.",
   "The packer checks kernel.macho.v3.adt against the IONVRAMV3Handler import rules and refuses an output directory that holds Identity.bin. CI tests the identity code with synthetic identities before building DarwinBoot and applies one to the packaged V3 ADT afterwards. The manifest seed fields describe the packaged fallback seed.",
   "The USB deploy script copies kernel.macho.v3.adt, adds the USB root arguments to both XNU entries, and leaves EFI\\UniXNU\\Identity.bin untouched.",
-  "scripts/package.sh runs unixnu release, whose pack step always builds an Android boot image from a Mu-Silicium firmware volume (UniXNU scripts/unixnu/cli.py cmd_release calls cmd_bootimg). The stock UEFI external ESP route cannot produce its artifact through it, so stage1-kernel.yml is the build of record.",
+  "scripts/package.sh runs unixnu release, whose pack step always builds an Android boot image from a Mu-Silicium firmware volume (UniXNU scripts/unixnu/cli.py cmd_release calls cmd_bootimg). The stock UEFI external ESP route cannot produce its artifact through it, so the build host packs the ESP with the device packer and its build is the build of record; ci.yml only verifies.",
   "windows-tools.yml parses every tools/*.ps1 with Windows PowerShell 5.1, runs PSScriptAnalyzer at error severity, compiles each Add-Type made only of source parameters and string constants, and unit-tests the FirmwareBoot load option encoder and decoder without touching firmware variables or disks.",
   "CI no longer packs: the ESP, its manifest and archive come only from the build host, and Actions upload nothing. The manual build-check job stops after the prelink closure check and the UniXNU.efi and DarwinBoot.efi builds and writes their SHA-256 to the run summary.",
 ]
