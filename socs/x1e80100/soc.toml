@@ -1,0 +1,4 @@
+schema_version = 2
+[soc]
+name = "x1e80100"
+description = "Qualcomm Snapdragon X Elite (X1E80100, Hamoa) resources shared by the Yoga Slim 7x board"

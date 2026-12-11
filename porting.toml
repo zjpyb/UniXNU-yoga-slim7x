@@ -10,13 +10,13 @@ summary = "Lenovo Yoga Slim 7x (X1E-78-100, Adreno X1-85): Stage 1 Format 2 macO
 id = "configuration"
 status = "planned"
 components = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot"]
-paths = ["board.toml", "feeds.toml", "configs/**", ".github/**", ".gitignore", "scripts/build-yoga-stage1-stubs.py", "patches/xnu/macos-4k-stack-alignment.patch"]
+paths = ["board.toml", "feeds.toml", "configs/**", "socs/**", ".github/**", ".gitignore", "scripts/build-yoga-stage1-stubs.py", "patches/xnu/macos-4k-stack-alignment.patch"]
 inputs = ["Lenovo Yoga Slim 7x (Qualcomm Snapdragon X Elite X1E-78-100, 12x Oryon, Adreno X1-85 0x43050c01, 32 GiB RAM, stock ARM64 UEFI + GOP)."]
 configuration = ["Format 2 board.toml targets macos-27.3-26C5035r with yoga_slim7x_macos_defconfig and the verified source storage runtime."]
 procedure = ["Validate configuration with ./unixnu defconfig yoga_slim7x_macos_defconfig -D ../UniXNU-yoga-slim7x and porting-record.py check."]
 findings = [
   "Yoga Slim 7x ships standard ARM64 UEFI with GOP framebuffer, removing the need for a Mu-Silicium UEFI port.",
-  "The Stage 1 configuration reuses the SM8750 Oryon kernel fragment pinned by the Xiaomi Pad 8 Pro macOS port. Hardware nodes stay in the X1E-78-100 DTS.",
+  "The Stage 1 configuration selects the device-local x1e80100 SoC profile (socs/x1e80100). Its kernel fragment carries the three Oryon options previously taken from the SM8750 profile, byte for byte, so the generated kernel configuration and the 150-entry patch order are unchanged. Hardware nodes stay in the X1E-78-100 DTS.",
   "The Hamoa series applies the guarded shared power hook and board CPU topology before the macOS 27.3 patch series. The standalone build uses CONFIG_XNU_CRYPTO_BOOTSTRAP=source, ArmDTPlatform and ArmCpu.",
   "Stage 1 CI applies a Hamoa overlay to the pinned ArmCpu source before building the driver archive.",
   "The Yoga kernel archive provides the platform sleep and exit tracing hooks. XNU's owner root audit defines the verified boot state.",
@@ -73,10 +73,10 @@ status = "planned"
 components = ["ArmCpu", "ArmDTPlatform"]
 paths = ["board.toml", "feeds.toml", "dts/yoga_slim7x.dts", "configs/yoga_slim7x_macos_defconfig", "patches/xnu/hamoa*", "patches/armcpu/**"]
 inputs = ["Yoga firmware MADT: 12 Oryon v1 cores in three four-core clusters, GIC distributor at 0x17000000, and GIC redistributors at 0x17080000 with 0x40000 stride. GTDT virtual timer PPI 27, logged counter frequency 19.2 MHz and FADT PSCI via SMC."]
-configuration = ["ArmCpu and ArmDTPlatform with the SM8750 Oryon fragment, Hamoa affinity support, timebase-hz=19200000, smp=1 and armcpu-self-ipi=1."]
+configuration = ["ArmCpu and ArmDTPlatform with the x1e80100 Oryon fragment, Hamoa affinity support, timebase-hz=19200000, smp=1 and armcpu-self-ipi=1."]
 procedure = ["Verify single-core and SMP bring-up at EL1 with native 4 KiB translation tables."]
 findings = [
-  "The SM8750 kernel fragment enables the architectural timer, native PAN and the device-tree panic region.",
+  "The x1e80100 kernel fragment enables the architectural timer, native PAN and the device-tree panic region.",
   "The Hamoa patch adapts the SM8750 affinity logic: core in Aff1, cluster in Aff2, no Apple CPU_OVRD access, and a single Clutch processor set. XNU now allows 12 cores across three clusters.",
   "The Stage 1 ADT advertises all 12 firmware-listed affinities. ArmCpu uses 12 logical slots, preserves Aff2 during CPU_ON validation, and logs the running count after the PSCI startup calls.",
   "The USB root profile continues to use all 12 affinity entries and the 19.2 MHz counter. The transport uses that counter for polling timeouts.",

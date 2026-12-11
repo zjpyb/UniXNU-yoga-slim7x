@@ -3,7 +3,7 @@ schema_version = 2
 [board]
 name = "yoga-slim7x"
 soc = "X1E-78-100"
-soc_source = "sm8750"
+soc_source = "x1e80100"
 os_profile = "macos-27.3-26C5035r"
 description = "Lenovo Yoga Slim 7x (Snapdragon X Elite X1E-78-100, Adreno X1-85): native EL1 4 KiB macOS 27.3 bring-up via stock ARM64 UEFI"
 kit = "yoga-slim7x"
@@ -21,7 +21,7 @@ include = [
 
 [kernel]
 defconfig = "yoga_slim7x_macos_defconfig"
-config_fragments = ["arch:configs/common.config", "soc:configs/sm8750.config", "os:configs/macos.config"]
+config_fragments = ["arch:configs/common.config", "soc:configs/x1e80100.config", "os:configs/macos.config"]
 patch_series = ["arch:patches/xnu/series", "device:patches/xnu/hamoa-series", "os:patches/xnu/series", "device:patches/xnu/series"]
 archives = [
   "build-corecrypto-14.py",
