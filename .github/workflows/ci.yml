@@ -114,19 +114,23 @@ jobs:
           echo "YOGA_ROOT_POLICIES=$RUNNER_TEMP/yoga-root-policies" >> "$GITHUB_ENV"
           python3 ../UniXNU-yoga-slim7x/tools/prepare-root-policies.py --unixnu-root . --output "$RUNNER_TEMP/yoga-root-policies"
 
+      - name: Patch copies of ArmCpu, ArmDTPlatform and DarwinBoot
+        run: |
+          set -euo pipefail
+          DRIVERS="$(python3 UniXNU-yoga-slim7x/tools/prepare-drivers.py --unixnu-root UniXNU --output "$RUNNER_TEMP/yoga-drivers")"
+          echo "UNIXNU_DRIVERS=$DRIVERS" >> "$GITHUB_ENV"
+
       - name: Build the Yoga USB System and Data kernel
         working-directory: UniXNU
         run: |
           set -euo pipefail
-          git -C "$UNIXNU_OUT_DIR/tree/drivers/ArmCpu" apply "$GITHUB_WORKSPACE/UniXNU-yoga-slim7x/patches/armcpu/hamoa-12-cpu.patch"
-          git -C "$UNIXNU_OUT_DIR/tree/drivers/ArmDTPlatform" apply "$GITHUB_WORKSPACE/UniXNU-yoga-slim7x/patches/armdtplatform/psci-halt-restart.patch"
-          ./unixnu build kernel --skip-prelink
+          ./unixnu build kernel --skip-prelink $UNIXNU_DRIVERS
 
       - name: Prelink the macOS kernel and extensions
         working-directory: UniXNU
         run: |
           set -euo pipefail
-          ./unixnu build prelink
+          ./unixnu build prelink $UNIXNU_DRIVERS
           python3 - "$UNIXNU_OUT_DIR/kernel/kernel.json" >> "$GITHUB_STEP_SUMMARY" <<'PY'
           import json
           import sys
@@ -144,10 +148,8 @@ jobs:
           set -euo pipefail
           (
             cd UniXNU
-            ./unixnu build package --target RELEASE
+            ./unixnu build package --target RELEASE $UNIXNU_DRIVERS
           )
-          python3 UniXNU-yoga-slim7x/tools/patch-darwinboot-el2.py \
-            --driver-dir "$UNIXNU_OUT_DIR/tree/drivers/DarwinBoot"
           TARGET=RELEASE \
           UNIXNU_EDK2="$UNIXNU_OUT_DIR/tree/refer/edk2" \
           CONF_PATH="$UNIXNU_OUT_DIR/package/Build/Conf" \

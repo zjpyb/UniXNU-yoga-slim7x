@@ -85,6 +85,7 @@ class GitVersionTests(unittest.TestCase):
     def test_git_state(self):
         self.assertEqual(version.git_state(self.root), (self.base, False))
         self.write('out/generated', 'ignored')
+        self.write('tools/__pycache__/module.cpython-313.pyc', 'bytecode')
         self.assertEqual(version.git_state(self.root), (self.base, False))
         self.write('input', 'tar-synced changes\n')
         self.assertEqual(version.git_state(self.root), (self.base, True))
@@ -104,6 +105,24 @@ class GitVersionTests(unittest.TestCase):
             self.assertEqual(version.git_state(child, 'a' * 40, 'clean'), ('a' * 40, False))
             with self.assertRaises(ValueError):
                 version.git_state(child)
+
+    def test_submodule_changes(self):
+        module = Path(self.temp.name + '-module')
+        self.addCleanup(subprocess.run, ['rm', '-rf', str(module)])
+        module.mkdir()
+        run = lambda *args, cwd=module: subprocess.run(['git', *args], cwd=cwd, check=True, capture_output=True)
+        run('init', '-q')
+        (module / 'driver.c').write_text('int x;\n')
+        run('add', '.')
+        run('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '--no-gpg-sign', '-qm', 'm')
+        run('-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', str(module), 'drivers/module', cwd=self.root)
+        base = self.commit()
+        self.assertEqual(version.git_state(self.root), (base, False))
+        (self.root / 'drivers/module/__pycache__').mkdir()
+        (self.root / 'drivers/module/__pycache__/x.pyc').write_text('bytecode')
+        self.assertEqual(version.git_state(self.root), (base, False))
+        (self.root / 'drivers/module/driver.c').write_text('int y;\n')
+        self.assertEqual(version.git_state(self.root), (base, True))
 
     def test_unborn_checkout(self):
         child = self.root / 'empty'

@@ -325,7 +325,7 @@ evidence = []
 id = "packaging"
 status = "planned"
 components = ["XnuPrelink"]
-paths = ["VERSION", "scripts/package.sh", "tools/bundle_version.py", "tools/pack-esp.py", "tools/deploy-usb-root.ps1", "tools/tests/test_bundle_version.py", "tools/tests/bundle-version-cases.json", "tools/tests/windows-tools.Tests.ps1"]
+paths = ["VERSION", "scripts/package.sh", "tools/bundle_version.py", "tools/prepare-drivers.py", "tools/pack-esp.py", "tools/deploy-usb-root.ps1", "tools/tests/test_bundle_version.py", "tools/tests/bundle-version-cases.json", "tools/tests/windows-tools.Tests.ps1"]
 inputs = ["UniXNU Format 2 packaging and macos-26 GitHub Actions CI."]
 configuration = ["Deliverables are built manually when needed: the build signs the pinned IPSW windows, prelinks the native EL1 4 KiB kernel, builds the EFI loaders and packs them with the verified policy bundle and the preserved Data seed. GitHub Actions only verify the build."]
 procedure = [
@@ -367,6 +367,8 @@ findings = [
   "VERSION holds the hand-bumped MAJOR.MINOR.PATCH of the ESP bundle, starting at 0.1.0. tools/bundle_version.py validates it, reads each source's commit and dirty state from its own Git checkout or from explicit arguments where there is none, and runs the bump check; Python and Windows tests share tools/tests/bundle-version-cases.json.",
   "tools/pack-esp.py writes the version fields to manifest.json ahead of the existing ones, appends the version to the three XNU menu titles, and names the archive yoga-slim7x-esp-<version>.zip. It refuses to replace an existing archive, so a rebuild of the same sources needs a commit or a VERSION bump.",
   "deploy-usb-root.ps1 takes the version from manifest.json instead of -Revision: before touching the disk it requires manifest_version 1, rebuilds the version from the recorded commits and dirty states, and refuses an existing Payloads\\UsbRoot-<version> directory. Dirty bundles deploy with a warning. Bundles without a version are refused; directories deployed under a hexadecimal revision stay usable.",
+  "tools/prepare-drivers.py exports ArmCpu, ArmDTPlatform and DarwinBoot from the core's recorded submodule commits into an output directory, applies the Hamoa and PSCI patches and the DarwinBoot conversion there, and prints the --local-module arguments every later unixnu command takes. The core checkout stays unmodified, so a build records it as clean; ci.yml build-check uses the same copies instead of patching the core submodules in place.",
+  "The bundle version's dirty check ignores Python bytecode caches that builds leave in core submodules; any other change there still marks the core dirty.",
 ]
 completion = ["A manual build produces the verified ESP bundle with DarwinBoot.efi and the macOS 27.3 kernelcache."]
 limits = ["Verified build and archive from a manual build; hardware boot and reset are pending.", "unixnu.lock is not committed; a clean build resolves sources on each run."]

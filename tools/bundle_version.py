@@ -7,6 +7,7 @@ import argparse
 import fnmatch
 import re
 import subprocess
+import tempfile
 from pathlib import Path
 
 SEMVER = r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
@@ -61,7 +62,12 @@ def git_state(root, commit=None, state=None):
         if head.returncode == 0:
             if commit is not None:
                 raise ValueError(f'{root} is a Git checkout; its commit and state are read, not passed')
-            status = git(root, 'status', '--porcelain=v1', '--untracked-files=normal', '--ignore-submodules=none')
+            # Python bytecode caches that builds leave in core submodules are not source changes.
+            with tempfile.NamedTemporaryFile('w', suffix='.gitignore') as excludes:
+                excludes.write('__pycache__/\n*.pyc\n')
+                excludes.flush()
+                status = git(root, '-c', f'core.excludesFile={excludes.name}', 'status', '--porcelain=v1',
+                             '--untracked-files=normal', '--ignore-submodules=none')
             return head.stdout.strip(), bool(status.stdout)
     elif top and top.returncode != 0 and (root / '.git').exists():
         raise ValueError(top.stderr.strip())
