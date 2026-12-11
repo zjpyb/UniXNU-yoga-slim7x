@@ -242,12 +242,14 @@ evidence = []
 [[area]]
 id = "power"
 status = "planned"
-components = []
-paths = ["package/*Power*"]
+components = ["ArmDTPlatform"]
+paths = ["package/*Power*", "patches/armdtplatform/**"]
 inputs = ["Qualcomm PMIC / ADSP GLINK battery and thermal telemetry."]
 configuration = ["Deferred to Stage 4."]
 procedure = ["Integrate battery telemetry and CPU DVFS/thermal limits."]
-findings = ["Not yet implemented."]
+findings = [
+  "The ArmDTPlatform overlay answers restart and panic restart with PSCI SYSTEM_RESET and halt with SYSTEM_OFF, on the /psci method of the device tree (smc on Yoga). A call that returns falls back to the inherited path. Neither call has been verified from EL1 on Yoga.",
+]
 completion = ["Accurate battery status and thermal management."]
 limits = ["Deferred to Stage 4."]
 next_action = ["Implement after Stage 2 userland boot."]
@@ -300,7 +302,7 @@ evidence = []
 id = "packaging"
 status = "planned"
 components = ["XnuPrelink"]
-paths = ["scripts/package.sh", ".github/workflows/package.yml", ".github/workflows/stage1-kernel.yml", "tools/**", "patches/armcpu/**", "patches/unixnu/**"]
+paths = ["scripts/package.sh", ".github/workflows/package.yml", ".github/workflows/stage1-kernel.yml", "tools/**", "patches/armcpu/**", "patches/armdtplatform/**", "patches/unixnu/**"]
 inputs = ["UniXNU Format 2 packaging and macos-26 GitHub Actions CI."]
 configuration = ["stage1-kernel.yml validates the porting record, signs and validates the pinned IPSW windows, prelinks the native EL1 4 KiB kernel, and packages it with the EFI loaders, verified policy bundle and Data seed."]
 procedure = ["Run stage1-kernel.yml and porting-record.yml on every push to main."]

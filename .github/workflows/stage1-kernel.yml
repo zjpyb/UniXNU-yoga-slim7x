@@ -95,6 +95,7 @@ jobs:
         run: |
           set -euo pipefail
           git -C "$UNIXNU_OUT_DIR/tree/drivers/ArmCpu" apply "$GITHUB_WORKSPACE/UniXNU-yoga-slim7x/patches/armcpu/hamoa-12-cpu.patch"
+          git -C "$UNIXNU_OUT_DIR/tree/drivers/ArmDTPlatform" apply "$GITHUB_WORKSPACE/UniXNU-yoga-slim7x/patches/armdtplatform/psci-halt-restart.patch"
           ./unixnu build kernel --skip-prelink
 
       - name: Prelink the macOS kernel and extensions
