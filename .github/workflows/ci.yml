@@ -103,6 +103,10 @@ jobs:
           ./unixnu ipsw info
           ./unixnu ipsw fetch
           ./unixnu tree
+          git -C ../UniXNU-yoga-slim7x diff --exit-code -- unixnu.lock || {
+            echo 'unixnu fetch changed unixnu.lock; review and commit the new pins' >&2
+            exit 1
+          }
 
       - name: Sign the pinned APFS windows into root policies
         working-directory: UniXNU
