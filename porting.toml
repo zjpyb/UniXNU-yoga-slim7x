@@ -72,6 +72,7 @@ findings = [
   "tools/collect-windows-inventory.ps1 belongs to the hardware evidence of this area: it exports the ACPI tables, USB, PnP, memory and DriverStore data the device tree and proprietary-files.txt are built from. Its main C# block is passed non-literal compiler parameters, so the Windows CI does not compile it.",
   "The identity host test and the ADT check are unit tests in tools/tests: test_adt.py builds identity-host.c under ASan and UBSan, runs its self-test, and checks the generated default and V3 trees after applying a synthetic identity.",
   "tools/adt.py replaces tools/darwinboot/adt.py and check-v3-adt.py with one ADT parser that rejects duplicate properties and trees that do not round-trip. It compiles the device tree from board.toml [device_tree], and the packer calls its V3 check directly; tools/adt.py --applied checks a tree by hand. The default and V3 trees match the previous code byte for byte.",
+  "The device tree header no longer calls it a Stage 1 tree; the compiled tree is unchanged.",
 ]
 completion = ["DarwinBoot validates kernel/ADT/trustcache and hands off at EL1 with GOP framebuffer active."]
 limits = ["The revised Stage 1 kernel needs hardware verification beyond the magenta marker."]
@@ -321,7 +322,7 @@ evidence = []
 id = "packaging"
 status = "planned"
 components = ["XnuPrelink"]
-paths = ["scripts/package.sh", "tools/pack-stage1-esp.py", "tools/deploy-usb-root.ps1", "tools/tests/windows-tools.Tests.ps1"]
+paths = ["scripts/package.sh", "tools/pack-esp.py", "tools/deploy-usb-root.ps1", "tools/tests/windows-tools.Tests.ps1"]
 inputs = ["UniXNU Format 2 packaging and macos-26 GitHub Actions CI."]
 configuration = ["Deliverables are built manually when needed: the build signs the pinned IPSW windows, prelinks the native EL1 4 KiB kernel, builds the EFI loaders and packs them with the verified policy bundle and the preserved Data seed. GitHub Actions only verify the build."]
 procedure = ["Run tools/host-check <UniXNU checkout> [base] before pushing; ci.yml runs it on every push to main and dev and on pull requests. Start ci.yml by hand for the clean macOS build check after changing a pin or the toolchain."]
@@ -354,6 +355,7 @@ findings = [
   "windows-tools.yml parses every tools/*.ps1 with Windows PowerShell 5.1, runs PSScriptAnalyzer at error severity, compiles each Add-Type made only of source parameters and string constants, and unit-tests the FirmwareBoot load option encoder and decoder without touching firmware variables or disks.",
   "CI no longer packs: the ESP, its manifest and archive come only from a manual build, and Actions upload nothing. The manual build-check job stops after the prelink closure check and the UniXNU.efi and DarwinBoot.efi builds and writes their SHA-256 to the run summary.",
   "tools/pack-stage1-esp.py builds only the USB root bundle: --root-policies and --data-seed are required, and the never-built bundle with its inline deploy script, early-reset kernel, entry probe and FONT-NOTICE.txt is gone. The menu keeps the xnu, xnu-v3 and xnu-panic-test entries, and the manifest still sets usb_root_extent_required.",
+  "tools/pack-stage1-esp.py is now tools/pack-esp.py and writes yoga-slim7x-esp.zip; earlier findings keep the old names. The bundle's own file names, deploy-usb.ps1 and restart-to-macos.ps1, are unchanged.",
 ]
 completion = ["A manual build produces the verified ESP bundle with DarwinBoot.efi and the macOS 27.3 kernelcache."]
 limits = ["Verified build and archive from a manual build; hardware boot and reset are pending.", "unixnu.lock is not committed; a clean build resolves sources on each run."]

@@ -1,7 +1,7 @@
 /dts-v1/;
 
 /*
- * Stage 1 bring-up Device Tree for Lenovo Yoga Slim 7x (Qualcomm Snapdragon X Elite X1E-78-100).
+ * Device Tree for Lenovo Yoga Slim 7x (Qualcomm Snapdragon X Elite X1E-78-100).
  * Hardware addresses match mainline Linux arch/arm64/boot/dts/qcom/hamoa.dtsi
  * and x1e80100-lenovo-yoga-slim7x.dts.
  */

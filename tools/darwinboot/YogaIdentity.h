@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
-// Boot identity for the V3 ADT of tools/pack-stage1-esp.py: EFI\UniXNU\Identity.bin (DRID v2, tools/set-yoga-identity.ps1)
+// Boot identity for the V3 ADT of tools/pack-esp.py: EFI\UniXNU\Identity.bin (DRID v2, tools/set-yoga-identity.ps1)
 // fills fixed slots in place, so the tree keeps its size and every offset DarwinBoot recorded.
 #ifndef YOGA_IDENTITY_H_
 #define YOGA_IDENTITY_H_

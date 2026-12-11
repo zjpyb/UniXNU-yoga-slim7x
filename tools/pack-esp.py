@@ -162,7 +162,7 @@ def main():
     manifest_path = out_dir / 'manifest.json'
     manifest_path.write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
 
-    zip_path = out_dir / 'yoga-slim7x-usb-root-esp.zip'
+    zip_path = out_dir / 'yoga-slim7x-esp.zip'
     with zipfile.ZipFile(zip_path, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
         for path in [manifest_path, *files]:
             zf.write(path, path.relative_to(out_dir).as_posix())
