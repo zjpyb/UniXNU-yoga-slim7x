@@ -1,11 +1,11 @@
-# Lenovo Yoga Slim 7x (X1E-78-100) Stage 1 macOS 27.3 native EL1 4 KiB kernel defconfig
+# Lenovo Yoga Slim 7x (X1E-78-100) macOS 27.3 native EL1 4 KiB kernel defconfig
 CONFIG_XNU_BUILD_ARCHIVES=y
 CONFIG_XNU_SOURCE_CORECRYPTO14=y
 CONFIG_XNU_SOURCE_PTHREAD=y
 # Use source crypto bootstrap on macos-27.3 (os default 'prelinked' drops prng_random used by OSKext).
 CONFIG_XNU_CRYPTO_BOOTSTRAP="source"
 CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y
-CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/yoga-stage1-stubs/libYogaStage1Stubs.a -Wl,-force_load,{tree}/build/sheng-source-storage/libShengSourceStorage.a"
+CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/yoga-kernel-stubs/libYogaKernelStubs.a -Wl,-force_load,{tree}/build/sheng-source-storage/libShengSourceStorage.a"
 CONFIG_XNU_ARM_DT_PLATFORM=y
 CONFIG_XNU_ARMCPU=y
 CONFIG_XNU_ARMVIRT_PLATFORM=n

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile minimal kernel link stubs required for Yoga Slim 7x Stage 1 bring-up."""
+"""Compile the kernel link stubs the Yoga Slim 7x kernel needs."""
 import json
 import subprocess
 from pathlib import Path
@@ -8,13 +8,13 @@ from kernel_target import TRIPLE, check_object
 
 ROOT = Path(__file__).resolve().parents[1]
 RECIPE = ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPlatformExpert.cpo.json'
-OUT = ROOT / 'build/yoga-stage1-stubs'
+OUT = ROOT / 'build/yoga-kernel-stubs'
 
 STUB_SOURCE = """#include <stdint.h>
 
 extern "C" {
 
-/* ArmCpu writes &armcpuPlatformSleep when sleep=1; Stage 1 provides the global slot. */
+/* ArmCpu writes &armcpuPlatformSleep when sleep=1; this provides the global slot. */
 void (*arm64_platform_sleep_hook)(int boot_cpu) = 0;
 
 /* macos-droidvm-k27-parity.patch checks if native_exit_trace is non-null on exit(). */
@@ -33,8 +33,8 @@ def main():
         raise SystemExit(f'Missing XNU compile recipe: {RECIPE}')
     record = json.loads(RECIPE.read_text().strip().rstrip(','))
     OUT.mkdir(parents=True, exist_ok=True)
-    source = OUT / 'stage1_stubs.cpp'
-    destination = OUT / 'stage1_stubs.o'
+    source = OUT / 'kernel_stubs.cpp'
+    destination = OUT / 'kernel_stubs.o'
     source.write_text(STUB_SOURCE)
 
     arguments = record['arguments']
@@ -64,12 +64,12 @@ def main():
     if result.returncode:
         raise SystemExit(result.stdout[-3500:])
 
-    check_object(destination.read_bytes(), 'YogaStage1Stubs')
-    archive = OUT / 'libYogaStage1Stubs.a'
+    check_object(destination.read_bytes(), 'YogaKernelStubs')
+    archive = OUT / 'libYogaKernelStubs.a'
     archive.unlink(missing_ok=True)
     subprocess.run(['xcrun', 'ar', 'rcs', str(archive), str(destination)], check=True)
     subprocess.run(['xcrun', 'nm', '-g', str(archive)], check=True)
-    print(f'YogaStage1Stubs: built {archive} ({TRIPLE})')
+    print(f'YogaKernelStubs: built {archive} ({TRIPLE})')
 
 
 if __name__ == '__main__':

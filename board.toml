@@ -29,7 +29,7 @@ archives = [
   "component:ArmDTPlatform",
   "component:ArmCpu",
   "build-libpthread-kernel.py",
-  "build-yoga-stage1-stubs.py",
+  "build-yoga-kernel-stubs.py",
   "build-yoga-usb-storage.py",
 ]
 

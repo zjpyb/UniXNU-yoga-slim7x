@@ -10,7 +10,7 @@ summary = "Lenovo Yoga Slim 7x (X1E-78-100, Adreno X1-85): Stage 1 Format 2 macO
 id = "configuration"
 status = "planned"
 components = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot"]
-paths = ["board.toml", "feeds.toml", "configs/**", "socs/**", ".github/**", ".gitignore", "local.toml.example", "tools/host-check", "scripts/build-yoga-stage1-stubs.py", "patches/xnu/macos-4k-stack-alignment.patch"]
+paths = ["board.toml", "feeds.toml", "configs/**", "socs/**", ".github/**", ".gitignore", "local.toml.example", "tools/host-check", "scripts/build-yoga-kernel-stubs.py", "patches/xnu/macos-4k-stack-alignment.patch"]
 inputs = ["Lenovo Yoga Slim 7x (Qualcomm Snapdragon X Elite X1E-78-100, 12x Oryon, Adreno X1-85 0x43050c01, 32 GiB RAM, stock ARM64 UEFI + GOP)."]
 configuration = ["Format 2 board.toml targets macos-27.3-26C5035r with yoga_slim7x_macos_defconfig and the verified source storage runtime."]
 procedure = ["Validate configuration with ./unixnu defconfig yoga_slim7x_macos_defconfig -D ../UniXNU-yoga-slim7x and porting-record.py check."]
@@ -37,6 +37,7 @@ findings = [
   "Each repository file has one owner area in porting.toml; only dts/** is shared, by firmware and memory, because the one device tree holds the memory map. The workflows belong to configuration, the Windows and USB tools to the area they serve.",
   "ci.yml build-check signs the pinned windows with tools/prepare-root-policies.py and builds the kernel, prelink and EFI loaders without a Data seed. The identity host test and the ADT checks run in host-check instead.",
   "tools/host-check runs the porting record, the core ADT test and every unit test under tools/tests, with UNIXNU_ROOT set for the ADT test.",
+  "The kernel link stubs are built by scripts/build-yoga-kernel-stubs.py into build/yoga-kernel-stubs/libYogaKernelStubs.a; earlier findings keep the Stage 1 names. They still export arm64_platform_sleep_hook and native_exit_trace.",
 ]
 completion = ["Source pins resolve cleanly, porting-record check passes, and Stage 1 macOS 27.3 kernel builds in CI."]
 limits = ["Initial Stage 1 bring-up; storage, GPU, Wi-Fi/BT, and I2C-HID are staged for subsequent milestones."]
