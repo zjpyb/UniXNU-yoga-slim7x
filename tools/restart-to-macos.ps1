@@ -73,7 +73,7 @@ namespace UniXnuYoga {
 
         // null when the variable does not exist.
         public static byte[] Read(string name) {
-            byte[] data = new byte[4096];
+            byte[] data = new byte[65536];
             uint attributes;
             uint size = GetFirmwareEnvironmentVariableExW(name, GlobalVariable, data, (uint)data.Length, out attributes);
             if (size == 0) {
