@@ -3,7 +3,6 @@ param(
     [Parameter(Mandatory = $true, ParameterSetName = 'Deploy')][string]$Bundle,
     [Parameter(Mandatory = $true)][ValidatePattern('^[A-Za-z]$')][string]$DataDrive,
     [Parameter(Mandatory = $true)][Guid]$EspId,
-    [Parameter(Mandatory = $true, ParameterSetName = 'Deploy')][ValidatePattern('^[0-9a-f]{7,40}$')][string]$Revision,
     [Parameter(Mandatory = $true, ParameterSetName = 'RecordLayout')][switch]$RecordLayout
 )
 
@@ -11,10 +10,53 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if ($PSCmdlet.ParameterSetName -eq 'RecordLayout' -and -not $RecordLayout) { throw 'Pass -RecordLayout without a value.' }
 
+function Test-BundleVersion($Value) {
+    $Value -is [string] -and $Value -cmatch '\A(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\+g[0-9a-f]{7}(-dirty)?\z'
+}
+
+function Get-BundleVersion($Manifest) {
+    if (($Manifest.manifest_version -isnot [int] -and $Manifest.manifest_version -isnot [long]) -or
+        $Manifest.manifest_version -ne 1) { throw 'Expected manifest_version 1.' }
+    if (-not (Test-BundleVersion $Manifest.version) -or $Manifest.base_version -isnot [string] -or
+        $Manifest.base_version -cnotmatch '\A(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\z') {
+        throw 'Invalid bundle version.'
+    }
+    foreach ($name in @('device_commit', 'core_commit')) {
+        if ($Manifest.$name -isnot [string] -or $Manifest.$name -cnotmatch '\A[0-9a-f]{40}\z') {
+            throw "Invalid $name."
+        }
+    }
+    foreach ($name in @('device_dirty', 'core_dirty', 'dirty')) {
+        if ($Manifest.$name -isnot [bool]) { throw "Invalid $name." }
+    }
+    if ($Manifest.dirty -ne ($Manifest.device_dirty -or $Manifest.core_dirty)) { throw 'Inconsistent dirty state.' }
+    $expected = $Manifest.base_version + '+g' + $Manifest.device_commit.Substring(0, 7)
+    if ($Manifest.dirty) { $expected += '-dirty' }
+    if ($Manifest.version -cne $expected) { throw 'Bundle version does not match its source metadata.' }
+    if ($Manifest.usb_root_extent_required -isnot [bool] -or -not $Manifest.usb_root_extent_required) {
+        throw 'Expected a verified USB root ESP bundle.'
+    }
+    $Manifest.version
+}
+
+if (-not $RecordLayout) {
+    $bundleRoot = (Resolve-Path -LiteralPath $Bundle).ProviderPath
+    $manifest = Get-Content -Raw -LiteralPath (Join-Path $bundleRoot 'manifest.json') | ConvertFrom-Json
+    $version = Get-BundleVersion $manifest
+    if ($manifest.dirty) {
+        Write-Warning "Deploying $version, packed from uncommitted sources (device: $($manifest.device_dirty), core: $($manifest.core_dirty))."
+    }
+}
+
 $partition = Get-Partition -DriveLetter $DataDrive
 $disk = Get-Disk -Number $partition.DiskNumber
 $volume = Get-Volume -DriveLetter $DataDrive
 $espRoot = '\\?\Volume{' + $EspId.ToString() + '}\'
+if (-not $RecordLayout) {
+    $deployment = 'Payloads\UsbRoot-' + $version
+    $installed = $espRoot + 'EFI\UniXNU\' + $deployment
+    if ([IO.Directory]::Exists($installed)) { throw "Deployment already exists: $installed" }
+}
 $esp = @(Get-Partition -DiskNumber $disk.Number | Where-Object { $_.AccessPaths -contains $espRoot })
 $espVolume = @(Get-Volume | Where-Object Path -eq $espRoot)
 if ($disk.BusType -ne 'USB' -or $disk.IsBoot -or $disk.IsSystem -or $disk.LogicalSectorSize -ne 512 -or
@@ -198,11 +240,6 @@ if ($RecordLayout) {
     return
 }
 
-$bundleRoot = (Resolve-Path -LiteralPath $Bundle).ProviderPath
-$manifest = Get-Content -Raw -LiteralPath (Join-Path $bundleRoot 'manifest.json') | ConvertFrom-Json
-if (-not $manifest.usb_root_extent_required) { throw 'Expected a verified USB root ESP bundle.' }
-$deployment = 'Payloads\UsbRoot-' + $Revision
-$installed = $espRoot + 'EFI\UniXNU\' + $deployment
 $source = Join-Path $bundleRoot 'esp\EFI\UniXNU\Payloads'
 $configSource = Join-Path $bundleRoot 'esp\EFI\UniXNU\unixnu.toml'
 $files = @('DarwinBoot.efi', 'kernel.macho', 'kernel.macho.adt', 'kernel.macho.v3.adt', 'kernel.macho.crypto-hmac.json',
@@ -241,7 +278,7 @@ foreach ($name in $files) {
 
 $menu = $espRoot + 'EFI\UniXNU\unixnu.toml'
 $backup = $installed + '\previous-unixnu.toml'
-$next = $espRoot + 'EFI\UniXNU\unixnu.' + $Revision + '.toml.new'
+$next = $espRoot + 'EFI\UniXNU\unixnu.' + $version + '.toml.new'
 if (-not [IO.File]::Exists($backup)) { [IO.File]::Copy($menu, $backup) }
 [IO.File]::WriteAllText($next, $config, (New-Object Text.UTF8Encoding($false)))
 if ([IO.File]::ReadAllText($next) -cne $config) { throw 'External EFI menu staging readback failed.' }
@@ -250,5 +287,5 @@ if (-not [UniXnuYoga.ExternalMedia]::MoveFileEx($next, $menu, 0x9)) {
     throw (New-Object ComponentModel.Win32Exception([Runtime.InteropServices.Marshal]::GetLastWin32Error()))
 }
 if ([IO.File]::ReadAllText($menu) -cne $config) { throw 'External EFI menu readback failed.' }
-Write-Output "Verified activated boot entry $Revision on USB disk $($disk.Number), root LBA $lba for $sectors sectors."
+Write-Output "Verified activated boot entry $version on USB disk $($disk.Number), root LBA $lba for $sectors sectors."
 Write-Output "Verified kernel-boot-log.bin at external USB LBA $logLba."

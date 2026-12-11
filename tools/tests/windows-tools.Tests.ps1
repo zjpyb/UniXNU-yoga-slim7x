@@ -32,6 +32,52 @@ foreach ($file in Get-ChildItem -LiteralPath (Split-Path -Parent $PSScriptRoot) 
     }
 }
 
+Test 'Bundle versions' {
+    $deploy = Join-Path (Split-Path -Parent $PSScriptRoot) 'deploy-usb-root.ps1'
+    $ast = [Management.Automation.Language.Parser]::ParseFile($deploy, [ref]$null, [ref]$null)
+    foreach ($definition in $ast.FindAll({ param($n)
+            $n -is [Management.Automation.Language.FunctionDefinitionAst] -and
+            $n.Name -in @('Test-BundleVersion', 'Get-BundleVersion') }, $true)) {
+        . ([scriptblock]::Create($definition.Extent.Text))
+    }
+    $cases = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'bundle-version-cases.json') | ConvertFrom-Json
+    foreach ($value in $cases.valid) { Assert (Test-BundleVersion $value) "Rejected $value" }
+    foreach ($value in $cases.invalid) { Assert (-not (Test-BundleVersion $value)) "Accepted $value" }
+    $manifest = [pscustomobject]@{
+        manifest_version = 1
+        version = '0.1.0+gaaaaaaa'
+        base_version = '0.1.0'
+        device_commit = ('a' * 40)
+        core_commit = ('b' * 40)
+        device_dirty = $false
+        core_dirty = $false
+        dirty = $false
+        usb_root_extent_required = $true
+    }
+    Assert ((Get-BundleVersion $manifest) -ceq $manifest.version) 'clean manifest'
+    foreach ($change in @(@{ manifest_version = 2 }, @{ manifest_version = '1' },
+            @{ version = '0.1.0+gccccccc' }, @{ base_version = '0.01.0' },
+            @{ device_commit = ('A' * 40) }, @{ core_commit = 'abc' },
+            @{ core_dirty = 'false' }, @{ dirty = $true },
+            @{ usb_root_extent_required = $false })) {
+        $bad = $manifest | ConvertTo-Json | ConvertFrom-Json
+        foreach ($key in $change.Keys) { $bad.$key = $change[$key] }
+        $rejected = $false
+        try { $null = Get-BundleVersion $bad } catch { $rejected = $true }
+        Assert $rejected ('Accepted invalid manifest: ' + ($change | ConvertTo-Json -Compress))
+    }
+    foreach ($deviceDirty in @($false, $true)) {
+        foreach ($coreDirty in @($false, $true)) {
+            $manifest.device_dirty = $deviceDirty
+            $manifest.core_dirty = $coreDirty
+            $manifest.dirty = $deviceDirty -or $coreDirty
+            $manifest.version = '0.1.0+gaaaaaaa'
+            if ($manifest.dirty) { $manifest.version += '-dirty' }
+            Assert ((Get-BundleVersion $manifest) -ceq $manifest.version) 'dirty manifest'
+        }
+    }
+}
+
 Test 'FirmwareBoot load option' {
     $boot = [UniXnuYoga.FirmwareBoot]
     $guid = [Guid]'00112233-4455-6677-8899-aabbccddeeff'

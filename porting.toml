@@ -331,6 +331,7 @@ configuration = ["Deliverables are built manually when needed: the build signs t
 procedure = [
   "Run tools/host-check <UniXNU checkout> [base] before pushing; ci.yml runs it on every push to main and dev and on pull requests. Start ci.yml by hand for the clean macOS build check after changing a pin or the toolchain.",
   "Bump VERSION by hand: boot arguments, USB media layout and manifest or deployment interface changes increment MINOR and reset PATCH; other fixes increment PATCH. Build deliverables manually when needed from the recorded device and core sources. Without a Git HEAD, pass --device-commit/--device-state and/or --core-commit/--core-state for the affected source.",
+  "Deploy the versioned bundle with deploy-usb.ps1 -Bundle <directory> -DataDrive <letter> -EspId <GUID>; no -Revision is needed. Existing ZIPs and deployment directories are refused. Dirty bundles warn but remain deployable. Redeploy on the Yoga to see versioned menu titles; existing UsbRoot-<hex> deployments remain usable.",
 ]
 findings = [
   "macos-26 hosted runner starts immediately without queue delay.",
@@ -365,6 +366,7 @@ findings = [
   "tools/pack-esp.py takes the boot arguments, menu title, kernel architecture and iOS version from the merged board and OS profile and fails when one is missing, instead of falling back to copies that had drifted (serial=3 against the board's serial=0).",
   "VERSION holds the hand-bumped MAJOR.MINOR.PATCH of the ESP bundle, starting at 0.1.0. tools/bundle_version.py validates it, reads each source's commit and dirty state from its own Git checkout or from explicit arguments where there is none, and runs the bump check; Python and Windows tests share tools/tests/bundle-version-cases.json.",
   "tools/pack-esp.py writes the version fields to manifest.json ahead of the existing ones, appends the version to the three XNU menu titles, and names the archive yoga-slim7x-esp-<version>.zip. It refuses to replace an existing archive, so a rebuild of the same sources needs a commit or a VERSION bump.",
+  "deploy-usb-root.ps1 takes the version from manifest.json instead of -Revision: before touching the disk it requires manifest_version 1, rebuilds the version from the recorded commits and dirty states, and refuses an existing Payloads\\UsbRoot-<version> directory. Dirty bundles deploy with a warning. Bundles without a version are refused; directories deployed under a hexadecimal revision stay usable.",
 ]
 completion = ["A manual build produces the verified ESP bundle with DarwinBoot.efi and the macOS 27.3 kernelcache."]
 limits = ["Verified build and archive from a manual build; hardware boot and reset are pending.", "unixnu.lock is not committed; a clean build resolves sources on each run."]
