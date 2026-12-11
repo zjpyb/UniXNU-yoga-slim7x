@@ -95,9 +95,9 @@ diff --git a/osfmk/kern/startup.c b/osfmk/kern/startup.c
 diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
 --- a/osfmk/kern/debug.c
 +++ b/osfmk/kern/debug.c
-@@ -1248,4 +1248,64 @@
+@@ -1248,4 +1248,89 @@
 +extern const char *yoga_boot_stage_current(void);
-+extern bool yoga_panic_screen(const char *, const char *);
++extern bool yoga_panic_screen(const char *, const char *, const char *);
 +extern bool yoga_cdc_active(void);
 +extern bool yoga_cdc_panic(void);
 +extern bool yoga_bootlog_ready(void);
@@ -105,6 +105,7 @@ diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
 +extern void yoga_bootlog_putc(char);
 +
 +static unsigned int yoga_panic_state;
++static bool yoga_panic_nested;
 +static const char *yoga_first_panic_stage;
 +static char yoga_first_panic[1536];
 +
@@ -114,6 +115,7 @@ diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
 +	unsigned int expected = 0;
 +	if (!__atomic_compare_exchange_n(&yoga_panic_state, &expected, 1, false,
 +	    __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
++		__atomic_store_n(&yoga_panic_nested, true, __ATOMIC_RELEASE);
 +		return false;
 +	}
 +	yoga_first_panic_stage = yoga_boot_stage_current();
@@ -145,14 +147,37 @@ diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
 +	return true;
 +}
 +
-+static void
++static __dead2 void
 +yoga_hold_panic_screen(void)
 +{
-+	if (__atomic_load_n(&yoga_panic_state, __ATOMIC_ACQUIRE) == 2 &&
-+	    yoga_panic_screen(yoga_first_panic_stage, yoga_first_panic)) {
-+		ml_set_interrupts_enabled(FALSE);
-+		panic_spin_forever();
++	if (__atomic_load_n(&yoga_panic_state, __ATOMIC_ACQUIRE) == 2) {
++		yoga_panic_screen(yoga_first_panic_stage, yoga_first_panic, NULL);
 +	}
++	ml_set_interrupts_enabled(FALSE);
++	panic_spin_forever();
++}
++
++/* With yoga-panic-reboot=<1..30>, a panic whose snapshot reached the USB log restarts after that many seconds. */
++static void
++yoga_panic_reboot(void)
++{
++	unsigned int delay = 0;
++	if (!PE_parse_boot_argn("yoga-panic-reboot", &delay, sizeof(delay)) || delay == 0 || delay > 30 ||
++	    __atomic_load_n(&yoga_panic_state, __ATOMIC_ACQUIRE) != 2) {
++		return;
++	}
++	char status[48];
++	snprintf(status, sizeof(status), "XNU PANIC. Log stored, restarting in %u s", delay);
++	yoga_panic_screen(yoga_first_panic_stage, yoga_first_panic, status);
++	uint64_t deadline;
++	clock_interval_to_deadline(delay, NSEC_PER_SEC, &deadline);
++	do {
++		if (__atomic_load_n(&yoga_panic_nested, __ATOMIC_ACQUIRE)) {
++			yoga_hold_panic_screen();
++		}
++	} while (mach_absolute_time() < deadline);
++	PEHaltRestart(kPEPanicRestartCPUNoCallouts);
++	yoga_hold_panic_screen();
 +}
 +
 +
@@ -160,7 +185,7 @@ diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
  #pragma clang diagnostic ignored "-Wmissing-noreturn"
  __mockable void
  panic_trap_to_debugger(const char *panic_format_str, va_list *panic_args, unsigned int reason, void *ctx,
-@@ -1258,3 +1318,11 @@
+@@ -1258,3 +1343,11 @@
  #pragma clang diagnostic pop
  
 +	if (panic_format_str && panic_args) {
@@ -172,18 +197,20 @@ diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
 +
 +
  #if defined(__x86_64__) && (DEVELOPMENT || DEBUG)
-@@ -1534,8 +1602,8 @@
+@@ -1534,8 +1627,10 @@
  		SavePanicInfo(debugger_message, debugger_panic_data, debugger_panic_options, debugger_panic_initiator);
 -		extern void yoga_cdc_panic(void);
 -		yoga_cdc_panic();
 -		/* Snapshot the completed panic text before the restart path. */
 -		extern void yoga_bootlog_panic(void);
 -		yoga_bootlog_panic();
++		/* Only a panic snapshot committed to the USB log may leave the screen: the platform can restart from here on. */
 +		const bool stored = yoga_bootlog_panic();
-+		const bool sent = yoga_cdc_panic();
-+		if (!stored && !sent) {
++		yoga_cdc_panic();
++		if (!stored) {
 +			yoga_hold_panic_screen();
 +		}
++		yoga_panic_reboot();
  
  #if DEVELOPMENT || DEBUG
 diff --git a/osfmk/console/video_console.c b/osfmk/console/video_console.c
@@ -192,10 +219,10 @@ diff --git a/osfmk/console/video_console.c b/osfmk/console/video_console.c
 @@ -1231,11 +1231,80 @@
 +static bool yoga_panic_screen_owns_console;
 +
-+bool yoga_panic_screen(const char *stage, const char *message);
++bool yoga_panic_screen(const char *stage, const char *message, const char *status);
 +
 +bool
-+yoga_panic_screen(const char *stage, const char *message)
++yoga_panic_screen(const char *stage, const char *message, const char *status)
 +{
 +	const uint32_t width = vinfo.v_width;
 +	const uint32_t height = vinfo.v_height;
@@ -217,7 +244,7 @@ diff --git a/osfmk/console/video_console.c b/osfmk/console/video_console.c
 +	}
 +
 +	volatile uint32_t *const framebuffer = (volatile uint32_t *)vinfo.v_baseaddr;
-+	const char *const rows[] = { "XNU PANIC", stage, message };
++	const char *const rows[] = { status ? status : "XNU PANIC", stage, message };
 +	uint32_t y = margin;
 +	for (unsigned int i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i) {
 +		const unsigned char *text = (const unsigned char *)rows[i];

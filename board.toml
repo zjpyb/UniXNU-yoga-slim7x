@@ -52,6 +52,8 @@ kernel_args = [
   "vc-text=1",
   "timebase-hz=19200000",
   "debug=0x14e",
+  # Restart 5 s after a panic whose snapshot reached the USB log; firmware then boots its first entry (Windows).
+  "yoga-panic-reboot=5",
   "acm_fastsim=1",
   "smp=1",
   "armcpu-self-ipi=1",
