@@ -364,6 +364,7 @@ findings = [
   "tools/pack-stage1-esp.py is now tools/pack-esp.py and writes yoga-slim7x-esp.zip; earlier findings keep the old names. The bundle's own file names, deploy-usb.ps1 and restart-to-macos.ps1, are unchanged.",
   "tools/pack-esp.py takes the boot arguments, menu title, kernel architecture and iOS version from the merged board and OS profile and fails when one is missing, instead of falling back to copies that had drifted (serial=3 against the board's serial=0).",
   "VERSION holds the hand-bumped MAJOR.MINOR.PATCH of the ESP bundle, starting at 0.1.0. tools/bundle_version.py validates it, reads each source's commit and dirty state from its own Git checkout or from explicit arguments where there is none, and runs the bump check; Python and Windows tests share tools/tests/bundle-version-cases.json.",
+  "tools/pack-esp.py writes the version fields to manifest.json ahead of the existing ones, appends the version to the three XNU menu titles, and names the archive yoga-slim7x-esp-<version>.zip. It refuses to replace an existing archive, so a rebuild of the same sources needs a commit or a VERSION bump.",
 ]
 completion = ["A manual build produces the verified ESP bundle with DarwinBoot.efi and the macOS 27.3 kernelcache."]
 limits = ["Verified build and archive from a manual build; hardware boot and reset are pending.", "unixnu.lock is not committed; a clean build resolves sources on each run."]

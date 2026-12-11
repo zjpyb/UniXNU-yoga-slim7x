@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import adt  # noqa: E402
+import bundle_version  # noqa: E402
 
 
 def platform_seed(explicit, unixnu_root):
@@ -42,6 +43,10 @@ def main():
     parser.add_argument('--data-seed', required=True, type=Path)
     parser.add_argument('--output-dir', required=True, type=Path)
     parser.add_argument('--unique-chip-id')
+    parser.add_argument('--device-commit', help='device source commit, only where --device-root has no Git HEAD')
+    parser.add_argument('--device-state', choices=('clean', 'dirty'))
+    parser.add_argument('--core-commit', help='core source commit, only where --unixnu-root has no Git HEAD')
+    parser.add_argument('--core-state', choices=('clean', 'dirty'))
     args = parser.parse_args()
     with args.kernel.open('rb') as kernel, args.root_policies.open('rb') as policies, args.data_seed.open('rb') as seed:
         mach_magic, cpu, _, kind = struct.unpack('<4I', kernel.read(16).ljust(16, b'\0'))
@@ -65,6 +70,18 @@ def main():
         print('Using the public development platform seed', file=sys.stderr)
     device_root = args.device_root.resolve()
     out_dir = args.output_dir.resolve()
+    try:
+        version_info = bundle_version.bundle_metadata(
+            bundle_version.read_version(device_root),
+            bundle_version.git_state(device_root, args.device_commit, args.device_state),
+            bundle_version.git_state(unixnu_root, args.core_commit, args.core_state),
+        )
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        parser.error(str(error))
+    version = version_info['version']
+    zip_path = out_dir / f'yoga-slim7x-esp-{version}.zip'
+    if zip_path.exists():
+        parser.error(f'{zip_path} already exists; commit the changes or bump VERSION')
     esp_dir = out_dir / 'esp'
     if out_dir.exists() and any(path.name.lower().startswith('identity.bin') for path in out_dir.rglob('*')):
         parser.error(f'{out_dir} holds a machine identity file; package into a build directory, not an ESP')
@@ -99,7 +116,7 @@ def main():
     (payloads_dir / 'kernel.macho.adt').write_bytes(adt_bytes)
     subprocess.run([sys.executable, str(seal_script), str(kernel_dst), '--kernel-args', kernel_args], env=seal_env,
                    check=True)
-    title = payload_cfg['title']
+    title = f"{payload_cfg['title']} {version}"
     unixnu_toml = (
         'version = 1\n'
         '[boot]\n'
@@ -146,6 +163,7 @@ def main():
         with path.open('rb') as stream:
             hashes[path.relative_to(out_dir).as_posix()] = hashlib.file_digest(stream, 'sha256').hexdigest()
     manifest = {
+        **version_info,
         'boot_args': kernel_args,
         'usb_root_extent_required': True,
         'identity': {
@@ -161,8 +179,7 @@ def main():
     manifest_path = out_dir / 'manifest.json'
     manifest_path.write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
 
-    zip_path = out_dir / 'yoga-slim7x-esp.zip'
-    with zipfile.ZipFile(zip_path, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
+    with zipfile.ZipFile(zip_path, 'x', compression=zipfile.ZIP_DEFLATED) as zf:
         for path in [manifest_path, *files]:
             zf.write(path, path.relative_to(out_dir).as_posix())
 
@@ -175,6 +192,8 @@ def main():
         if zf.read('manifest.json') != manifest_path.read_bytes():
             raise SystemExit('ESP archive manifest mismatch')
     print(f'Verified {len(files)} files in {zip_path.name} ({zip_path.stat().st_size} bytes)')
+    if version_info['dirty']:
+        print(f'Bundle {version} was packed from uncommitted sources', file=sys.stderr)
     print(json.dumps(manifest, indent=2))
 
 
