@@ -10,7 +10,7 @@ summary = "Lenovo Yoga Slim 7x (X1E-78-100, Adreno X1-85): Stage 1 Format 2 macO
 id = "configuration"
 status = "planned"
 components = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot"]
-paths = ["board.toml", "feeds.toml", "configs/**", "socs/**", ".github/**", ".gitignore", "scripts/build-yoga-stage1-stubs.py", "patches/xnu/macos-4k-stack-alignment.patch"]
+paths = ["board.toml", "feeds.toml", "configs/**", "socs/**", ".github/**", ".gitignore", "local.toml.example", "tools/host-check", "scripts/build-yoga-stage1-stubs.py", "patches/xnu/macos-4k-stack-alignment.patch"]
 inputs = ["Lenovo Yoga Slim 7x (Qualcomm Snapdragon X Elite X1E-78-100, 12x Oryon, Adreno X1-85 0x43050c01, 32 GiB RAM, stock ARM64 UEFI + GOP)."]
 configuration = ["Format 2 board.toml targets macos-27.3-26C5035r with yoga_slim7x_macos_defconfig and the verified source storage runtime."]
 procedure = ["Validate configuration with ./unixnu defconfig yoga_slim7x_macos_defconfig -D ../UniXNU-yoga-slim7x and porting-record.py check."]
@@ -33,6 +33,7 @@ findings = [
   "stage1-kernel.yml runs the DarwinBoot identity host test before building DarwinBoot and, after packing, requires the default ADT to carry no identity slots and applies a synthetic identity to the V3 ADT.",
   ".gitignore excludes Identity.bin and its staging file in any letter case.",
   "Proprietary inputs stay under the ignored .cache/firmware directory, as the device repository layout requires; .gitignore excludes /.cache/.",
+  "Each repository file has one owner area in porting.toml; only dts/** is shared, by firmware and memory, because the one device tree holds the memory map. The workflows belong to configuration, the Windows and USB tools to the area they serve.",
 ]
 completion = ["Source pins resolve cleanly, porting-record check passes, and Stage 1 macOS 27.3 kernel builds in CI."]
 limits = ["Initial Stage 1 bring-up; storage, GPU, Wi-Fi/BT, and I2C-HID are staged for subsequent milestones."]
@@ -43,7 +44,7 @@ evidence = []
 id = "firmware"
 status = "planned"
 components = ["DarwinBoot"]
-paths = ["proprietary-files.txt", "dts/**", "tools/patch-darwinboot-el2.py", "tools/pack-stage1-esp.py", "tools/darwinboot/**", "tools/set-yoga-identity.ps1"]
+paths = ["proprietary-files.txt", "dts/**", "tools/patch-darwinboot-el2.py", "tools/darwinboot/**", "tools/set-yoga-identity.ps1"]
 inputs = ["Stock Lenovo ARM64 UEFI firmware with GOP 2944x1840 eDP scanout and external USB ESP (Disk 1 Partition 2)."]
 configuration = ["Boot UniXNU.efi / Payloads/DarwinBoot.efi directly from external USB ESP without modifying internal NVMe."]
 procedure = ["Build DarwinBoot.efi and verify UEFI handoff to EL1 kernel entry."]
@@ -63,6 +64,7 @@ findings = [
   "The USB menu adds a non-default entry with the same kernel and yoga-nvram=v3, which makes DarwinBoot read kernel.macho.v3.adt. That ADT replaces the CHRP proxy with an empty 64 KiB IONVRAMV3Handler bank and nvram-raw=0, and adds the inert slots yoga-identity-mac, yoga-identity-serial and yoga-identity-mlb. The default entry and its ADT are unchanged.",
   "With those slots present, DarwinBoot reads EFI\\UniXNU\\Identity.bin (DRID v2, 64 bytes) from the boot volume. A valid file replaces /chosen/unique-chip-id, fills and renames the slots to mac-address-wifi0, serial-number and mlb-serial-number, and writes MLB and ROM to the bank under GUID 4D1EDE05-38C7-4A6A-9CC6-4BCCA8B38C14. Every field is checked before the first write, so a missing or invalid file leaves the packaged tree and seed in place. The tree size and the offsets DarwinBoot recorded do not change.",
   "tools/set-yoga-identity.ps1 creates or updates Identity.bin on the external ESP from Windows without echoing values and keeps an existing ECID unless -ReplaceEcid is given. It has not run on Windows yet.",
+  "tools/restart-to-macos.ps1 boots the USB ESP once through a UEFI Boot#### entry and BootNext and leaves BootOrder unchanged. Whether the Lenovo firmware honours a BootNext written from Windows is pending the first hardware run.",
 ]
 completion = ["DarwinBoot validates kernel/ADT/trustcache and hands off at EL1 with GOP framebuffer active."]
 limits = ["The revised Stage 1 kernel needs hardware verification beyond the magenta marker."]
@@ -73,7 +75,7 @@ evidence = []
 id = "cpu"
 status = "planned"
 components = ["ArmCpu", "ArmDTPlatform"]
-paths = ["board.toml", "feeds.toml", "dts/yoga_slim7x.dts", "configs/yoga_slim7x_macos_defconfig", "patches/xnu/hamoa*", "patches/armcpu/**"]
+paths = ["patches/xnu/hamoa*", "patches/armcpu/**"]
 inputs = ["Yoga firmware MADT: 12 Oryon v1 cores in three four-core clusters, GIC distributor at 0x17000000, and GIC redistributors at 0x17080000 with 0x40000 stride. GTDT virtual timer PPI 27, logged counter frequency 19.2 MHz and FADT PSCI via SMC."]
 configuration = ["ArmCpu and ArmDTPlatform with the x1e80100 Oryon fragment, Hamoa affinity support, timebase-hz=19200000, smp=1 and armcpu-self-ipi=1."]
 procedure = ["Verify single-core and SMP bring-up at EL1 with native 4 KiB translation tables."]
@@ -85,6 +87,7 @@ findings = [
   "The optional early CDC console runs after IOKit initializes and local interrupts are enabled. Right USB storage and log setup run when BSD requests the root disk.",
   "The CDC takeover and final polled panic drain use the same 19.2 MHz architectural counter for their time limits.",
   "The Mac17,13 identity override leaves the CPU configuration unchanged. CPU bring-up on hardware remains pending.",
+  "ArmDTPlatform issues PSCI SYSTEM_RESET and SYSTEM_OFF through the conduit named by the /psci method property. The ArmCpu CPU_ON path and its diagnostics are unchanged.",
 ]
 completion = ["All 12 Oryon cores initialize and timer/IPI delivery is stable."]
 limits = ["Pending Stage 1 hardware boot."]
@@ -95,7 +98,7 @@ evidence = []
 id = "display"
 status = "planned"
 components = []
-paths = ["dts/yoga_slim7x.dts", "tools/pack-stage1-esp.py", "tools/uefi-font/**", "patches/unixnu/**", "patches/xnu/yoga-arm-init-markers.patch"]
+paths = ["tools/uefi-font/**", "patches/xnu/yoga-arm-init-markers.patch"]
 inputs = ["UEFI GOP framebuffer for 14.5-inch 2944x1840 OLED eDP panel."]
 configuration = ["Stage 1 uses macos-verbose-text-console (vc-text=1) on DarwinBoot GOP PE_state.video; GopFramebuffer C++ kext deferred to Stage 2."]
 procedure = ["Confirm vc-text=1 kernel console renders on panel during Stage 1 boot."]
@@ -113,6 +116,7 @@ findings = [
   "The default kernel keeps the entry markers and panic screen during the full CPU and memory bring-up.",
   "The ESP packer's identity and manifest change leaves the display payload and panic screen unchanged.",
   "The V3 identity entry boots the same kernel and panic screen with the default arguments plus yoga-nvram=v3, so the display payload is unchanged.",
+  "After a stored panic snapshot the panic screen's first row reads \"XNU PANIC. Log stored, restarting in 5 s\" in place of \"XNU PANIC\"; the stage and message rows are unchanged.",
 ]
 completion = ["Kernel console and macOS WindowServer scanout present cleanly."]
 limits = ["Pending Stage 1 hardware boot."]
@@ -123,11 +127,11 @@ evidence = []
 id = "storage"
 status = "planned"
 components = ["ShengUfs", "RamBlock", "VerifiedRoot", "VirtioMmioBlock"]
-paths = ["package/**", ".github/workflows/macos-data-seed.yml", "tools/build-usb-root.py", "tools/prepare-usb-root-ci.py", "scripts/build-yoga-usb-storage.py", "patches/xnu/yoga-usb-storage-runtime.patch", "patches/xnu/defer-early-media-publication.patch"]
+paths = ["package/yoga-usb/**", "tools/build-usb-root.py", "tools/prepare-usb-root-ci.py", "scripts/build-yoga-usb-storage.py", "patches/xnu/yoga-usb-storage-runtime.patch", "patches/xnu/defer-early-media-publication.patch"]
 inputs = ["Yoga right-side USB 1 SS2, the 26C5035r IPSW System and cryptex volumes, and the APFS Data seed."]
 configuration = ["Use the right xHCI controller with 512-byte logical USB sectors, the verified System and cryptex windows, and a packed APFS Data seed held in RAM."]
 procedure = ["Build and verify the root windows, confirm the physical external USB sector ranges, and publish the System and Data devices from the native USB transport."]
-findings = ["The native xHCI kernel runtime uses the port and controller from Snapintosh-X1E a33e9de7dcdf7f6b5615c5b37a60a2cfacfb90a8. It publishes the signed root and cryptex windows through source IOStorageFamily and APFS.", "tools/build-usb-root.py writes and verifies the three read-only APFS windows using the profile digests and the existing SHNGROOT format.", "The Yoga Data seed uses the macOS template, a fixed APFS volume UUID d6b9737f-ddf2-4d54-b58c-0c465914aa11 and a 64 GiB logical capacity. Setup Assistant remains enabled.", "On the Yoga USB, the 17466130432-byte root image and the packed Data seed each occupy one exFAT extent. The first block of each file matched a read from its external disk LBA.", "The controller opens the distinct external log file only after verifying its provisioned identity and sector range.", "The early console buffer supplies both the right USB snapshot writer and the left USB CDC stream. The default boot reaches BSD before starting the right-side root transport."]
+findings = ["The native xHCI kernel runtime uses the port and controller from Snapintosh-X1E a33e9de7dcdf7f6b5615c5b37a60a2cfacfb90a8. It publishes the signed root and cryptex windows through source IOStorageFamily and APFS.", "tools/build-usb-root.py writes and verifies the three read-only APFS windows using the profile digests and the existing SHNGROOT format.", "The Yoga Data seed uses the macOS template, a fixed APFS volume UUID d6b9737f-ddf2-4d54-b58c-0c465914aa11 and a 64 GiB logical capacity. Setup Assistant remains enabled.", "On the Yoga USB, the 17466130432-byte root image and the packed Data seed each occupy one exFAT extent. The first block of each file matched a read from its external disk LBA.", "The controller opens the distinct external log file only after verifying its provisioned identity and sector range.", "The early console buffer supplies both the right USB snapshot writer and the left USB CDC stream. The default boot reaches BSD before starting the right-side root transport.", "With yoga-panic-test=1 the boot log controller commits a periodic snapshot before starting its worker and then panics, so one boot fills both log slots in order."]
 evidence = [
   { kind = "source", reference = "package/yoga-usb/xhci.c", result = "Right-port enumeration keeps an enabled SuperSpeed link and has the Snapintosh warm reset fallback. ARM64 syntax checking succeeded." },
   { kind = "source", reference = "package/yoga-usb/YogaBootLog.cpp", result = "The host harness produced boot and panic snapshots with the same writer. The decoder verified the snapshot CRC and selected the panic record." },
@@ -158,7 +162,7 @@ evidence = []
 id = "memory"
 status = "planned"
 components = []
-paths = ["board.toml", "dts/**"]
+paths = ["dts/**"]
 inputs = ["Yoga with 34359738368 bytes of installed LPDDR5X. Windows reports 33626505216 bytes of usable physical memory."]
 configuration = ["Base memory node in dts/yoga_slim7x.dts updated at boot by DarwinBoot."]
 procedure = ["Verify full physical RAM visibility under EL1 4 KiB XNU."]
@@ -174,6 +178,7 @@ findings = [
   "After correcting the interrupt provider, Yoga reached MAC policy initialization and hit the arm_vm_init contiguous-hint assertion. The next payload sets use_contiguous_hint=0 during this 4 KiB bring-up.",
   "The repeated Cortex-A710 comparison in Yoga WSL QEMU reproduced arm_vm_init.c:1376 with the hint enabled and returned from arm_vm_prot_finalize with it disabled. The 1fb9bdf hardware run panicked during IOMedia publication before page-table finalization.",
   "The Mac17,13 identity override leaves the memory configuration unchanged. Memory adoption on hardware remains unverified.",
+  "The five-second panic restart and the PSCI reset leave the memory map, the Data seed handoff and use_contiguous_hint=0 unchanged.",
 ]
 completion = ["Full physical RAM reported by sysctl hw.memsize."]
 limits = ["Pending Stage 1 hardware boot."]
@@ -259,7 +264,7 @@ evidence = []
 id = "diagnostics"
 status = "planned"
 components = []
-paths = ["scripts/*diag*", "tools/patch-darwinboot-el2.py", "tools/pack-stage1-esp.py", "tools/read-yoga-boot-log.py", "tools/test_read_yoga_boot_log.py", "tools/capture-yoga-cdc.ps1", "tools/restart-to-macos.ps1", "package/yoga-cdc/*", "patches/unixnu/**", "patches/xnu/series", "patches/xnu/yoga-arm-init-markers.patch", "patches/xnu/yoga-early-boot-log.patch", "patches/xnu/yoga-boot-diagnostics.patch"]
+paths = ["scripts/*diag*", "tools/read-yoga-boot-log.py", "tools/test_read_yoga_boot_log.py", "tools/capture-yoga-cdc.ps1", "tools/restart-to-macos.ps1", "package/yoga-cdc/*", "patches/unixnu/**", "patches/xnu/series", "patches/xnu/yoga-early-boot-log.patch", "patches/xnu/yoga-boot-diagnostics.patch"]
 inputs = ["GOP vc-text=1 framebuffer console and USB CDC serial logging."]
 configuration = ["Select the GOP text console with -v serial=0 vc-text=1."]
 procedure = ["Capture early DarwinBoot and XNU console output on screen and serial."]
@@ -305,7 +310,7 @@ evidence = []
 id = "packaging"
 status = "planned"
 components = ["XnuPrelink"]
-paths = ["scripts/package.sh", ".github/workflows/package.yml", ".github/workflows/stage1-kernel.yml", ".github/workflows/windows-tools.yml", "tools/**", "patches/armcpu/**", "patches/armdtplatform/**", "patches/unixnu/**"]
+paths = ["scripts/package.sh", "tools/pack-stage1-esp.py", "tools/deploy-usb-root.ps1", "tools/collect-windows-inventory.ps1", "tools/tests/**"]
 inputs = ["UniXNU Format 2 packaging and macos-26 GitHub Actions CI."]
 configuration = ["stage1-kernel.yml validates the porting record, signs and validates the pinned IPSW windows, prelinks the native EL1 4 KiB kernel, and packages it with the EFI loaders, verified policy bundle and Data seed."]
 procedure = ["Run stage1-kernel.yml and porting-record.yml on every push to main."]
