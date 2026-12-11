@@ -46,7 +46,7 @@ evidence = []
 id = "firmware"
 status = "planned"
 components = ["DarwinBoot"]
-paths = ["proprietary-files.txt", "dts/**", "tools/patch-darwinboot-el2.py", "tools/darwinboot/**", "tools/set-yoga-identity.ps1"]
+paths = ["proprietary-files.txt", "dts/**", "tools/patch-darwinboot-el2.py", "tools/darwinboot/**", "tools/set-yoga-identity.ps1", "tools/collect-windows-inventory.ps1"]
 inputs = ["Stock Lenovo ARM64 UEFI firmware with GOP 2944x1840 eDP scanout and external USB ESP (Disk 1 Partition 2)."]
 configuration = ["Boot UniXNU.efi / Payloads/DarwinBoot.efi directly from external USB ESP without modifying internal NVMe."]
 procedure = ["Build DarwinBoot.efi and verify UEFI handoff to EL1 kernel entry."]
@@ -68,6 +68,7 @@ findings = [
   "tools/set-yoga-identity.ps1 creates or updates Identity.bin on the external ESP from Windows without echoing values and keeps an existing ECID unless -ReplaceEcid is given. It has not run on Windows yet.",
   "tools/restart-to-macos.ps1 boots the USB ESP once through a UEFI Boot#### entry and BootNext and leaves BootOrder unchanged. Whether the Lenovo firmware honours a BootNext written from Windows is pending the first hardware run.",
   "tools/darwinboot/adt.py holds the ADT generation and V3 identity transform the packer uses. Run as a check from tools/host-check, it builds both trees with the public development seed, applies a synthetic identity and validates them, with no build output.",
+  "tools/collect-windows-inventory.ps1 belongs to the hardware evidence of this area: it exports the ACPI tables, USB, PnP, memory and DriverStore data the device tree and proprietary-files.txt are built from. Its main C# block is passed non-literal compiler parameters, so the Windows CI does not compile it.",
 ]
 completion = ["DarwinBoot validates kernel/ADT/trustcache and hands off at EL1 with GOP framebuffer active."]
 limits = ["The revised Stage 1 kernel needs hardware verification beyond the magenta marker."]
@@ -314,7 +315,7 @@ evidence = []
 id = "packaging"
 status = "planned"
 components = ["XnuPrelink"]
-paths = ["scripts/package.sh", "tools/pack-stage1-esp.py", "tools/deploy-usb-root.ps1", "tools/collect-windows-inventory.ps1", "tools/tests/**"]
+paths = ["scripts/package.sh", "tools/pack-stage1-esp.py", "tools/deploy-usb-root.ps1", "tools/tests/**"]
 inputs = ["UniXNU Format 2 packaging and macos-26 GitHub Actions CI."]
 configuration = ["Deliverables are built manually when needed: the build signs the pinned IPSW windows, prelinks the native EL1 4 KiB kernel, builds the EFI loaders and packs them with the verified policy bundle and the preserved Data seed. GitHub Actions only verify the build."]
 procedure = ["Run tools/host-check <UniXNU checkout> [base] before pushing; ci.yml runs it on every push to main and dev and on pull requests. Start ci.yml by hand for the clean macOS build check after changing a pin or the toolchain."]

@@ -214,7 +214,7 @@ foreach ($name in $files) {
     }
 }
 $configDigest = $manifest.sha256.PSObject.Properties['esp/EFI/UniXNU/unixnu.toml'].Value
-if ((Get-FileHash -LiteralPath $configSource).Hash -ne $configDigest) { throw 'CI menu digest mismatch.' }
+if ((Get-FileHash -LiteralPath $configSource).Hash -ne $configDigest) { throw 'Bundle menu digest mismatch.' }
 
 $config = [IO.File]::ReadAllText($configSource)
 $config = $config.Replace('Payloads/', ($deployment.Replace('\', '/') + '/'))
@@ -222,7 +222,7 @@ $storageArgs = "yoga-usb-root-lba=$lba yoga-usb-root-sectors=$sectors yoga-usb-l
 foreach ($entryArgs in @($manifest.boot_args, ($manifest.boot_args + ' yoga-nvram=v3'),
                          ($manifest.boot_args + ' yoga-panic-test=1'))) {
     $arg = 'args = "' + $entryArgs + '"'
-    if ([regex]::Matches($config, [regex]::Escape($arg)).Count -ne 1) { throw 'Unexpected CI boot arguments.' }
+    if ([regex]::Matches($config, [regex]::Escape($arg)).Count -ne 1) { throw 'Unexpected bundle boot arguments.' }
     $config = $config.Replace($arg, ('args = "' + $entryArgs + ' ' + $storageArgs + '"'))
 }
 
