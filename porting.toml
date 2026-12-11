@@ -34,6 +34,7 @@ findings = [
   ".gitignore excludes Identity.bin and its staging file in any letter case.",
   "Proprietary inputs stay under the ignored .cache/firmware directory, as the device repository layout requires; .gitignore excludes /.cache/.",
   "ci.yml runs tools/host-check on ubuntu-latest for every push and pull request: the porting record checked against the pushed or pull request base with the pinned core, the core ADT test, the device Python tests and the DarwinBoot identity test under ASan and UBSan. Its macOS build-check job runs only when started by hand. package.yml, the unmodified template, and porting-record.yml, which checked against UniXNU main, are removed.",
+  "host-check validates VERSION and, against the push or pull request base, requires a higher VERSION when a path outside tools/bundle_version.py NON_PACKAGING changed, so a new directory counts by default. Without a base it only validates the format; ci.yml treats an all-zero base as none and fails on any other base it cannot resolve. MINOR versus PATCH stays a review decision.",
   "Each repository file has one owner area in porting.toml; only dts/** is shared, by firmware and memory, because the one device tree holds the memory map. The workflows belong to configuration, the Windows and USB tools to the area they serve.",
   "ci.yml build-check signs the pinned windows with tools/prepare-root-policies.py and builds the kernel, prelink and EFI loaders without a Data seed. The identity host test and the ADT checks run in host-check instead.",
   "tools/host-check runs the porting record, the core ADT test and every unit test under tools/tests, with UNIXNU_ROOT set for the ADT test.",
@@ -324,10 +325,13 @@ evidence = []
 id = "packaging"
 status = "planned"
 components = ["XnuPrelink"]
-paths = ["scripts/package.sh", "tools/pack-esp.py", "tools/deploy-usb-root.ps1", "tools/tests/windows-tools.Tests.ps1"]
+paths = ["VERSION", "scripts/package.sh", "tools/bundle_version.py", "tools/pack-esp.py", "tools/deploy-usb-root.ps1", "tools/tests/test_bundle_version.py", "tools/tests/bundle-version-cases.json", "tools/tests/windows-tools.Tests.ps1"]
 inputs = ["UniXNU Format 2 packaging and macos-26 GitHub Actions CI."]
 configuration = ["Deliverables are built manually when needed: the build signs the pinned IPSW windows, prelinks the native EL1 4 KiB kernel, builds the EFI loaders and packs them with the verified policy bundle and the preserved Data seed. GitHub Actions only verify the build."]
-procedure = ["Run tools/host-check <UniXNU checkout> [base] before pushing; ci.yml runs it on every push to main and dev and on pull requests. Start ci.yml by hand for the clean macOS build check after changing a pin or the toolchain."]
+procedure = [
+  "Run tools/host-check <UniXNU checkout> [base] before pushing; ci.yml runs it on every push to main and dev and on pull requests. Start ci.yml by hand for the clean macOS build check after changing a pin or the toolchain.",
+  "Bump VERSION by hand: boot arguments, USB media layout and manifest or deployment interface changes increment MINOR and reset PATCH; other fixes increment PATCH. Build deliverables manually when needed from the recorded device and core sources. Without a Git HEAD, pass --device-commit/--device-state and/or --core-commit/--core-state for the affected source.",
+]
 findings = [
   "macos-26 hosted runner starts immediately without queue delay.",
   "The USB root ESP requires a successful prelink. CI seals the fileset and includes the owner policy bundle and packed Data on the ESP. DarwinBoot accepts the complete policy bundle for this profile.",
@@ -359,6 +363,7 @@ findings = [
   "tools/pack-stage1-esp.py builds only the USB root bundle: --root-policies and --data-seed are required, and the never-built bundle with its inline deploy script, early-reset kernel, entry probe and FONT-NOTICE.txt is gone. The menu keeps the xnu, xnu-v3 and xnu-panic-test entries, and the manifest still sets usb_root_extent_required.",
   "tools/pack-stage1-esp.py is now tools/pack-esp.py and writes yoga-slim7x-esp.zip; earlier findings keep the old names. The bundle's own file names, deploy-usb.ps1 and restart-to-macos.ps1, are unchanged.",
   "tools/pack-esp.py takes the boot arguments, menu title, kernel architecture and iOS version from the merged board and OS profile and fails when one is missing, instead of falling back to copies that had drifted (serial=3 against the board's serial=0).",
+  "VERSION holds the hand-bumped MAJOR.MINOR.PATCH of the ESP bundle, starting at 0.1.0. tools/bundle_version.py validates it, reads each source's commit and dirty state from its own Git checkout or from explicit arguments where there is none, and runs the bump check; Python and Windows tests share tools/tests/bundle-version-cases.json.",
 ]
 completion = ["A manual build produces the verified ESP bundle with DarwinBoot.efi and the macOS 27.3 kernelcache."]
 limits = ["Verified build and archive from a manual build; hardware boot and reset are pending.", "unixnu.lock is not committed; a clean build resolves sources on each run."]

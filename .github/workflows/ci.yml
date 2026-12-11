@@ -34,10 +34,13 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]] || ! git -C UniXNU-yoga-slim7x cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            BASE=
+          set -euo pipefail
+          [[ "$BASE" =~ ^0+$ ]] && BASE=
+          if [[ -n "$BASE" ]] && ! git -C UniXNU-yoga-slim7x cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "Cannot resolve base commit $BASE" >&2
+            exit 1
           fi
-          UniXNU-yoga-slim7x/tools/host-check UniXNU $BASE
+          UniXNU-yoga-slim7x/tools/host-check UniXNU "$BASE"
 
   # A clean-runner build of the pinned sources, run by hand after a pin or toolchain change.
   build-check:

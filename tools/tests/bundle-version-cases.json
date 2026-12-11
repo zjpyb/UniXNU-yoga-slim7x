@@ -1,0 +1,28 @@
+{
+  "valid": [
+    "0.1.0+g012abcd",
+    "0.1.0+g012abcd-dirty",
+    "12.34.56+gabcdef0",
+    "0.0.0+g0000000"
+  ],
+  "invalid": [
+    "",
+    "0.1.0",
+    "v0.1.0+g012abcd",
+    "00.1.0+g012abcd",
+    "0.01.0+g012abcd",
+    "0.1.00+g012abcd",
+    "0.1.0+G012abcd",
+    "0.1.0+g012ABCd",
+    "0.1.0+g012abc",
+    "0.1.0+g012abcde",
+    "0.1.0+g012abcd-DIRTY",
+    "0.1.0+g012abcd/other",
+    "0.1.0+g012abcd\\other",
+    "0.1.0+g012abcd:other",
+    "0.1.0+g012abcd.",
+    "0.1.0+g012abcd ",
+    "0.1.0+g012abcd\n",
+    "0.1.0+g012abcd\r\n"
+  ]
+}
