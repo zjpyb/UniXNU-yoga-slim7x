@@ -285,15 +285,18 @@ def main():
         'action = "reset"\n'
     )
     (esp_dir / 'EFI/UniXNU/unixnu.toml').write_text(unixnu_toml)
+    scripts = [out_dir / 'deploy-usb.ps1']
     if usb_root:
-        shutil.copy2(device_root / 'tools/deploy-usb-root.ps1', out_dir / 'deploy-usb.ps1')
+        shutil.copy2(device_root / 'tools/deploy-usb-root.ps1', scripts[0])
+        scripts.append(out_dir / 'restart-to-macos.ps1')
+        shutil.copy2(device_root / 'tools/restart-to-macos.ps1', scripts[1])
     else:
-        (out_dir / 'deploy-usb.ps1').write_text(DEPLOY_PS1)
+        scripts[0].write_text(DEPLOY_PS1)
 
     font_notice = out_dir / 'FONT-NOTICE.txt'
     notice = font.read_text(encoding='utf-8').split('**/', 1)[0].removeprefix('/**')
     font_notice.write_text(notice.strip('\n') + '\n', encoding='utf-8')
-    files = sorted(p for p in [out_dir / 'deploy-usb.ps1', font_notice, *esp_dir.rglob('*')] if p.is_file())
+    files = sorted(p for p in [*scripts, font_notice, *esp_dir.rglob('*')] if p.is_file())
     hashes = {}
     for path in files:
         with path.open('rb') as stream:

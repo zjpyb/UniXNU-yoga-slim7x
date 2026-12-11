@@ -259,7 +259,7 @@ evidence = []
 id = "diagnostics"
 status = "planned"
 components = []
-paths = ["scripts/*diag*", "tools/patch-darwinboot-el2.py", "tools/pack-stage1-esp.py", "tools/read-yoga-boot-log.py", "tools/test_read_yoga_boot_log.py", "tools/capture-yoga-cdc.ps1", "package/yoga-cdc/*", "patches/unixnu/**", "patches/xnu/series", "patches/xnu/yoga-arm-init-markers.patch", "patches/xnu/yoga-early-boot-log.patch", "patches/xnu/yoga-boot-diagnostics.patch"]
+paths = ["scripts/*diag*", "tools/patch-darwinboot-el2.py", "tools/pack-stage1-esp.py", "tools/read-yoga-boot-log.py", "tools/test_read_yoga_boot_log.py", "tools/capture-yoga-cdc.ps1", "tools/restart-to-macos.ps1", "package/yoga-cdc/*", "patches/unixnu/**", "patches/xnu/series", "patches/xnu/yoga-arm-init-markers.patch", "patches/xnu/yoga-early-boot-log.patch", "patches/xnu/yoga-boot-diagnostics.patch"]
 inputs = ["GOP vc-text=1 framebuffer console and USB CDC serial logging."]
 configuration = ["Select the GOP text console with -v serial=0 vc-text=1."]
 procedure = ["Capture early DarwinBoot and XNU console output on screen and serial."]
@@ -287,6 +287,7 @@ findings = [
   "The USB root menu adds a panic self-test entry with yoga-panic-test=1 on the same kernel. Once the log region is verified and before the snapshot worker starts, it commits an ordinary snapshot at stage Panic self-test and then panics, so the panic path writes the next sequence to the other slot. read-yoga-boot-log.py lists every committed slot on stderr and reports a CRC mismatch for a written slot.",
   "A nested panic, for example one raised while the panic-time snapshot is written, holds the enlarged screen with the first panic even when the USB log is ready.",
   "All USB entries pass yoga-panic-reboot=5: once the panic snapshot is committed to the USB log, the enlarged screen shows the first panic with a five-second notice and the platform restarts. Without a committed snapshot, even when CDC delivered the panic, after a nested panic and when the restart returns, the screen holds.",
+  "restart-to-macos.ps1 starts the USB loader once through UEFI BootNext with an entry of its own and leaves BootOrder unchanged. Before that it checks that Windows Boot Manager on the internal disk is first, Secure Boot is off and the log file still sits at the extent the menu names. It archives kernel-boot-log.bin, yoga-boot.log and unixnu.toml under ProgramData/UniXNU/logs and sets the menu default to the chosen entry; the default persists until the next run.",
   "Yoga 1fb9bdf displayed stage 04 and the first panic at IOService.cpp:5399 on its panel. Windows found two empty USB snapshot slots. The x86 monitor captured zero CDC bytes.",
   "Yoga be61b52 displayed stage 10 and the first six logical lines of the alignment panic. Stage 10 establishes that page-table finalization returned and BSD startup reached the root transport.",
   "Yoga 0ed4a2c continued printing normal console characters across the enlarged panic text. The panic screen now takes ownership before the pinned boot progress redirect and normal framebuffer output. The first formatted panic is appended explicitly to the captured console stream.",
@@ -294,6 +295,7 @@ findings = [
 completion = ["Early boot logs captured cleanly for every stage."]
 limits = ["XNU USB persistence depends on the controller and the external log extent becoming available. The writer preserves the first and last MiB if the log exceeds 2 MiB. CDC preserves console output from before enumeration once the native poller starts; failures before that startup point cannot be transmitted by the poller."]
 next_action = [
+  "Run restart-to-macos.ps1 -DataDrive <letter> -EspId <volume GUID> -Entry xnu-panic-test -NoRestart first: it must compile, read back its Boot#### and BootNext, and leave BootOrder unchanged (bcdedit /enum firmware). Keep the BitLocker recovery key at hand, then run it without -NoRestart. The loop passes when the self-test panic shows the restart notice, the machine returns to Windows by itself, and the next run archives a log with N panic=0 and N+1 panic=1.",
   "Keep Windows first in the firmware boot order, start the USB disk once from the firmware boot menu and choose the panic self-test entry. The test passes when the decoder lists a new sequence N with panic=0 and N+1 with panic=1, and the panic payload contains Yoga stage Panic self-test and Yoga panic self-test (periodic snapshot committed).",
   "After every macOS run, copy kernel-boot-log.bin and EFI/UniXNU/yoga-boot.log in Windows before starting macOS again: the next boot overwrites both slots. Photograph the enlarged panic screen for failures before log storage is ready.",
 ]
