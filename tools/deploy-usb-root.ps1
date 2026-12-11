@@ -210,7 +210,7 @@ $files = @('DarwinBoot.efi', 'kernel.macho', 'kernel.macho.adt', 'kernel.macho.v
 foreach ($name in $files) {
     $property = $manifest.sha256.PSObject.Properties["esp/EFI/UniXNU/Payloads/$name"]
     if (-not $property -or (Get-FileHash -LiteralPath (Join-Path $source $name)).Hash -ne $property.Value) {
-        throw "CI artifact digest mismatch for $name."
+        throw "Bundle digest mismatch for $name."
     }
 }
 $configDigest = $manifest.sha256.PSObject.Properties['esp/EFI/UniXNU/unixnu.toml'].Value
