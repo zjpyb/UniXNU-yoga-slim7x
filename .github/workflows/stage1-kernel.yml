@@ -28,7 +28,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: zjpyb/UniXNU
-          ref: 87444209b1535915fd6abba5b2d20f981c324047
+          ref: 53556b8fce6ee4fef9ebe5c06fd53b78eef47e7e
           path: UniXNU
           persist-credentials: false
 
