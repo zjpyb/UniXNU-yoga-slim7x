@@ -32,6 +32,7 @@ findings = [
   "The macOS 27.3 override presents Mac17,13 (K114sAP, board-id 0x14) instead of Mac17,11. The 26C5035r BuildManifest gives both the same kernelcache, trust caches and OS images. Hardware validation is pending.",
   "stage1-kernel.yml runs the DarwinBoot identity host test before building DarwinBoot and, after packing, requires the default ADT to carry no identity slots and applies a synthetic identity to the V3 ADT.",
   ".gitignore excludes Identity.bin and its staging file in any letter case.",
+  "Proprietary inputs stay under the ignored .cache/firmware directory, as the device repository layout requires; .gitignore excludes /.cache/.",
 ]
 completion = ["Source pins resolve cleanly, porting-record check passes, and Stage 1 macOS 27.3 kernel builds in CI."]
 limits = ["Initial Stage 1 bring-up; storage, GPU, Wi-Fi/BT, and I2C-HID are staged for subsequent milestones."]
@@ -208,6 +209,23 @@ next_action = ["Enable after Stage 3 GPU bring-up."]
 evidence = []
 
 [[area]]
+id = "cellular"
+status = "not-applicable"
+components = []
+paths = ["package/*Modem*", "package/*Cellular*"]
+inputs = ["Linux hamoa.dtsi and x1e80100-lenovo-yoga-slim7x.dts at torvalds/linux b83b037f934ea2bca81cc159e11e6814bb435ac7."]
+configuration = ["No baseband or cellular component is selected."]
+procedure = ["Re-check the scope if a WWAN SKU or M.2 modem appears."]
+findings = ["Neither hamoa.dtsi nor the Yoga DTS describes an MPSS remoteproc or modem node, and the board has no SIM or WWAN slot."]
+completion = ["Cellular scope confirmed as absent."]
+limits = ["Not applicable: the Yoga Slim 7x has no cellular modem."]
+next_action = ["None unless a cellular variant is found."]
+evidence = [
+  { kind = "source", reference = "https://github.com/torvalds/linux/blob/b83b037f934ea2bca81cc159e11e6814bb435ac7/arch/arm64/boot/dts/qcom/hamoa.dtsi", result = "No MPSS remoteproc or modem node." },
+  { kind = "source", reference = "https://github.com/torvalds/linux/blob/b83b037f934ea2bca81cc159e11e6814bb435ac7/arch/arm64/boot/dts/qcom/x1e80100-lenovo-yoga-slim7x.dts", result = "No modem, SIM or WWAN node." },
+]
+
+[[area]]
 id = "audio"
 status = "planned"
 components = []
@@ -306,8 +324,9 @@ findings = [
   "manifest.json records the OS profile, Apple model, IPSW identity and platform seed source of each bundle.",
   "The packer checks kernel.macho.v3.adt against the IONVRAMV3Handler import rules and refuses an output directory that holds Identity.bin. CI tests the identity code with synthetic identities before building DarwinBoot and applies one to the packaged V3 ADT afterwards. The manifest seed fields describe the packaged fallback seed.",
   "The USB deploy script copies kernel.macho.v3.adt, adds the USB root arguments to both XNU entries, and leaves EFI\\UniXNU\\Identity.bin untouched.",
+  "scripts/package.sh runs unixnu release, whose pack step always builds an Android boot image from a Mu-Silicium firmware volume (UniXNU scripts/unixnu/cli.py cmd_release calls cmd_bootimg). The stock UEFI external ESP route cannot produce its artifact through it, so stage1-kernel.yml is the build of record.",
 ]
 completion = ["CI produces verified DTB, DarwinBoot.efi, and macOS 27.3 kernelcache."]
-limits = ["Verified build and archive from CI; hardware boot and reset are pending."]
+limits = ["Verified build and archive from CI; hardware boot and reset are pending.", "package.yml is still the unmodified template, and unixnu.lock is not committed; the CI fetch step resolves sources on each run."]
 next_action = ["Validate the full prelink artifact and integrate the external root and Data payload for Yoga Slim 7x."]
 evidence = []
