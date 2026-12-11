@@ -190,6 +190,7 @@ findings = [
   "The Mac17,13 identity override leaves the memory configuration unchanged. Memory adoption on hardware remains unverified.",
   "The five-second panic restart and the PSCI reset leave the memory map, the Data seed handoff and use_contiguous_hint=0 unchanged.",
   "tools/prepare-root-policies.py only signs the three pinned windows; it takes the pins from unixnu status and no longer creates a Data seed. The first-install seed is made once by hand with the core scripts/make-macos-data-seed.py, --gib from board.toml data_gib and --volume-uuid from CONFIG_XNU_OWNER_DATA_VOLUME_UUID, and later builds reuse it. macos-data-seed.yml is removed.",
+  "native-source-storage=1 and yoga-usb-root=1 are part of board.toml [payload] kernel_args, at the end as before, so the final boot line is unchanged. tools/prepare-root-policies.py takes the windows from the OS profile's [userdata] windows and requires all three.",
 ]
 completion = ["Full physical RAM reported by sysctl hw.memsize."]
 limits = ["Pending Stage 1 hardware boot."]
@@ -357,6 +358,7 @@ findings = [
   "CI no longer packs: the ESP, its manifest and archive come only from a manual build, and Actions upload nothing. The manual build-check job stops after the prelink closure check and the UniXNU.efi and DarwinBoot.efi builds and writes their SHA-256 to the run summary.",
   "tools/pack-stage1-esp.py builds only the USB root bundle: --root-policies and --data-seed are required, and the never-built bundle with its inline deploy script, early-reset kernel, entry probe and FONT-NOTICE.txt is gone. The menu keeps the xnu, xnu-v3 and xnu-panic-test entries, and the manifest still sets usb_root_extent_required.",
   "tools/pack-stage1-esp.py is now tools/pack-esp.py and writes yoga-slim7x-esp.zip; earlier findings keep the old names. The bundle's own file names, deploy-usb.ps1 and restart-to-macos.ps1, are unchanged.",
+  "tools/pack-esp.py takes the boot arguments, menu title, kernel architecture and iOS version from the merged board and OS profile and fails when one is missing, instead of falling back to copies that had drifted (serial=3 against the board's serial=0).",
 ]
 completion = ["A manual build produces the verified ESP bundle with DarwinBoot.efi and the macOS 27.3 kernelcache."]
 limits = ["Verified build and archive from a manual build; hardware boot and reset are pending.", "unixnu.lock is not committed; a clean build resolves sources on each run."]

@@ -63,6 +63,9 @@ kernel_args = [
   "use_contiguous_hint=0",
   # CDC can be enabled by adding yoga-early-usb-debug=1 to this boot entry.
   "yoga-usb-cdc=1",
+  # Root and Data come from the USB drive the bundle was deployed to.
+  "native-source-storage=1",
+  "yoga-usb-root=1",
 ]
 
 [package]

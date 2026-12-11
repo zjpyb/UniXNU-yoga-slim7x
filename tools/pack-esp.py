@@ -84,23 +84,22 @@ def main():
     shutil.copy2(args.unixnu_efi, boot_dir / 'BOOTAA64.EFI')
     shutil.copy2(args.darwinboot_efi, payloads_dir / 'DarwinBoot.efi')
 
-    payload_cfg = board_config.get('payload', {})
-    kernel_args = ' '.join(str(x) for x in payload_cfg.get('kernel_args', ['-v', 'serial=3', 'vc-text=1', 'timebase-hz=19200000', 'debug=0x14e']))
-    kernel_args += ' native-source-storage=1 yoga-usb-root=1'
+    payload_cfg, os_cfg = board_config['payload'], board_config['os']
+    kernel_args = ' '.join(payload_cfg['kernel_args'])
     shutil.copy2(args.root_policies, payloads_dir / 'kernel.macho.vroot')
     shutil.copy2(args.data_seed, payloads_dir / 'scratch-data.img')
     seal_script = unixnu_root / 'scripts/seal-source-crypto-kernel.py'
     seal_env = dict(
         os.environ,
-        UNIXNU_XNU_ARCH='arm64e',
-        UNIXNU_IOS_VERSION=str(board_config.get('os', {}).get('ios_version', '27.0')),
+        UNIXNU_XNU_ARCH=os_cfg['arch'],
+        UNIXNU_IOS_VERSION=os_cfg['ios_version'],
     )
     kernel_dst = payloads_dir / 'kernel.macho'
     shutil.copy2(args.kernel, kernel_dst)
     (payloads_dir / 'kernel.macho.adt').write_bytes(adt_bytes)
     subprocess.run([sys.executable, str(seal_script), str(kernel_dst), '--kernel-args', kernel_args], env=seal_env,
                    check=True)
-    title = payload_cfg.get('title', 'UniXNU macOS 27.3 (Yoga Slim 7x)')
+    title = payload_cfg['title']
     unixnu_toml = (
         'version = 1\n'
         '[boot]\n'
