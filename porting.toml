@@ -105,7 +105,7 @@ evidence = []
 id = "display"
 status = "planned"
 components = []
-paths = ["tools/uefi-font/**", "patches/xnu/yoga-arm-init-markers.patch"]
+paths = ["patches/xnu/yoga-arm-init-markers.patch"]
 inputs = ["UEFI GOP framebuffer for 14.5-inch 2944x1840 OLED eDP panel."]
 configuration = ["Stage 1 uses macos-verbose-text-console (vc-text=1) on DarwinBoot GOP PE_state.video; GopFramebuffer C++ kext deferred to Stage 2."]
 procedure = ["Confirm vc-text=1 kernel console renders on panel during Stage 1 boot."]
@@ -124,6 +124,7 @@ findings = [
   "The ESP packer's identity and manifest change leaves the display payload and panic screen unchanged.",
   "The V3 identity entry boots the same kernel and panic screen with the default arguments plus yoga-nvram=v3, so the display payload is unchanged.",
   "After a stored panic snapshot the panic screen's first row reads \"XNU PANIC. Log stored, restarting in 5 s\" in place of \"XNU PANIC\"; the stage and message rows are unchanged.",
+  "The UEFI panic-screen font under tools/uefi-font fed only the removed early-reset bundle. The panic screen of the USB root kernel is drawn by XNU with its own iso_font.",
 ]
 completion = ["Kernel console and macOS WindowServer scanout present cleanly."]
 limits = ["Pending Stage 1 hardware boot."]
@@ -272,7 +273,7 @@ evidence = []
 id = "diagnostics"
 status = "planned"
 components = []
-paths = ["scripts/*diag*", "tools/read-yoga-boot-log.py", "tools/tests/test_read_yoga_boot_log.py", "tools/capture-yoga-cdc.ps1", "tools/restart-to-macos.ps1", "package/yoga-cdc/*", "patches/unixnu/**", "patches/xnu/series", "patches/xnu/yoga-early-boot-log.patch", "patches/xnu/yoga-boot-diagnostics.patch"]
+paths = ["scripts/*diag*", "tools/read-yoga-boot-log.py", "tools/tests/test_read_yoga_boot_log.py", "tools/capture-yoga-cdc.ps1", "tools/restart-to-macos.ps1", "package/yoga-cdc/*", "patches/xnu/series", "patches/xnu/yoga-early-boot-log.patch", "patches/xnu/yoga-boot-diagnostics.patch"]
 inputs = ["GOP vc-text=1 framebuffer console and USB CDC serial logging."]
 configuration = ["Select the GOP text console with -v serial=0 vc-text=1."]
 procedure = ["Capture early DarwinBoot and XNU console output on screen and serial."]
@@ -305,6 +306,7 @@ findings = [
   "Yoga be61b52 displayed stage 10 and the first six logical lines of the alignment panic. Stage 10 establishes that page-table finalization returned and BSD startup reached the root transport.",
   "Yoga 0ed4a2c continued printing normal console characters across the enlarged panic text. The panic screen now takes ownership before the pinned boot progress redirect and normal framebuffer output. The first formatted panic is appended explicitly to the captured console stream.",
   "The boot log decoder test also checks the decoder's block, slot and file geometry against the constants of the kernel writer in YogaBootLog.cpp.",
+  "patches/unixnu/entry-probe-keep-mmu-isb.patch patched the core entry probe that only the removed early-reset bundle used, so it is gone with it.",
 ]
 completion = ["Early boot logs captured cleanly for every stage."]
 limits = ["XNU USB persistence depends on the controller and the external log extent becoming available. The writer preserves the first and last MiB if the log exceeds 2 MiB. CDC preserves console output from before enumeration once the native poller starts; failures before that startup point cannot be transmitted by the poller."]
@@ -351,6 +353,7 @@ findings = [
   "scripts/package.sh runs unixnu release, whose pack step always builds an Android boot image from a Mu-Silicium firmware volume (UniXNU scripts/unixnu/cli.py cmd_release calls cmd_bootimg). The stock UEFI external ESP route cannot produce its artifact through it, so a manual build packs the ESP with the device packer; ci.yml only verifies.",
   "windows-tools.yml parses every tools/*.ps1 with Windows PowerShell 5.1, runs PSScriptAnalyzer at error severity, compiles each Add-Type made only of source parameters and string constants, and unit-tests the FirmwareBoot load option encoder and decoder without touching firmware variables or disks.",
   "CI no longer packs: the ESP, its manifest and archive come only from a manual build, and Actions upload nothing. The manual build-check job stops after the prelink closure check and the UniXNU.efi and DarwinBoot.efi builds and writes their SHA-256 to the run summary.",
+  "tools/pack-stage1-esp.py builds only the USB root bundle: --root-policies and --data-seed are required, and the never-built bundle with its inline deploy script, early-reset kernel, entry probe and FONT-NOTICE.txt is gone. The menu keeps the xnu, xnu-v3 and xnu-panic-test entries, and the manifest still sets usb_root_extent_required.",
 ]
 completion = ["A manual build produces the verified ESP bundle with DarwinBoot.efi and the macOS 27.3 kernelcache."]
 limits = ["Verified build and archive from a manual build; hardware boot and reset are pending.", "unixnu.lock is not committed; a clean build resolves sources on each run."]

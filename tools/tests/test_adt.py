@@ -37,7 +37,7 @@ class AdtTest(unittest.TestCase):
         core = os.environ.get('UNIXNU_ROOT')
         if not core:
             self.skipTest('set UNIXNU_ROOT to a UniXNU checkout')
-        _, default, v3 = adt.generate(Path(core).resolve(), TOOLS.parent, self.work, adt.DEVELOPMENT_SEED, True)
+        _, default, v3 = adt.generate(Path(core).resolve(), TOOLS.parent, self.work, adt.DEVELOPMENT_SEED)
         paths = [self.work / name for name in ('default.adt', 'v3.adt', 'applied.adt')]
         paths[0].write_bytes(default)
         paths[1].write_bytes(v3)
@@ -49,7 +49,7 @@ class AdtTest(unittest.TestCase):
         core = os.environ.get('UNIXNU_ROOT')
         if not core:
             self.skipTest('set UNIXNU_ROOT to a UniXNU checkout')
-        _, default, v3 = adt.generate(Path(core).resolve(), TOOLS.parent, self.work, adt.DEVELOPMENT_SEED, True)
+        _, default, v3 = adt.generate(Path(core).resolve(), TOOLS.parent, self.work, adt.DEVELOPMENT_SEED)
         for data in (v3[:-4], v3 + bytes(4), default):
             with self.assertRaises(ValueError):
                 adt.check_v3(data)

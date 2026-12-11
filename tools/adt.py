@@ -144,8 +144,8 @@ def check_v3(data, applied=False):
             raise ValueError(f'/{node}/{slot} must be {length} zero bytes and /{node}/{name} must be absent')
 
 
-def generate(unixnu_root, device_root, work, seed, storage):
-    """(merged board, default ADT, V3 ADT); storage adds the root policy and Data handoff properties."""
+def generate(unixnu_root, device_root, work, seed):
+    """(merged board, default ADT, V3 ADT), both with the USB root policy and Data handoff properties."""
     board = json.loads(subprocess.check_output(
         [sys.executable, str(unixnu_root / 'unixnu'), 'status', '-D', str(device_root), '--json'], text=True))['board']
 
@@ -161,7 +161,7 @@ def generate(unixnu_root, device_root, work, seed, storage):
                    check=True)
     sys.path.insert(0, str(unixnu_root / 'scripts'))
     from unixnu import devicetree
-    default = devicetree.generate(dtb, board, unique_chip_id=seed, root_policies=storage, data=storage)
+    default = devicetree.generate(dtb, board, unique_chip_id=seed, root_policies=True, data=True)
     return board, default, v3_identity(default)
 
 

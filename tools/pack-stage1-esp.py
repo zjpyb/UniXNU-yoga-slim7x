@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Assemble a Stage 1 FAT32 ESP bundle (UniXNU.efi, DarwinBoot.efi, kernel.macho, ADT, unixnu.toml)."""
+"""Assemble the USB root ESP bundle: UniXNU.efi, DarwinBoot.efi, the sealed kernel, its ADTs, root policies,
+Data seed, unixnu.toml and the Windows deploy and restart scripts."""
 import argparse
 import hashlib
 import json
@@ -11,52 +12,6 @@ import sys
 import tomllib
 import zipfile
 from pathlib import Path
-
-DEPLOY_PS1 = r'''param(
-    [Parameter(Mandatory = $true)]
-    [ValidatePattern('^[A-Za-z]$')]
-    [string]$DriveLetter,
-    [string]$SourceEsp = (Join-Path $PSScriptRoot 'esp')
-)
-
-$ErrorActionPreference = 'Stop'
-if (-not (Test-Path -Path (Join-Path $SourceEsp 'EFI\BOOT\BOOTAA64.EFI'))) {
-    throw "Missing EFI\BOOT\BOOTAA64.EFI under $SourceEsp"
-}
-
-$part = Get-Partition -DriveLetter $DriveLetter -ErrorAction SilentlyContinue
-if (-not $part) {
-    $vol = (mountvol "${DriveLetter}:\" /L 2>$null | Out-String).Trim()
-    if ($vol) {
-        $part = Get-Partition | Where-Object { $_.AccessPaths -contains $vol } | Select-Object -First 1
-    }
-}
-if (-not $part) {
-    throw "Cannot resolve partition for drive ${DriveLetter}:"
-}
-$disk = Get-Disk -Number $part.DiskNumber
-$volume = Get-Volume -DriveLetter $DriveLetter
-if ($disk.BusType -ne 'USB' -or $disk.IsBoot -or $disk.IsSystem -or
-    $part.IsBoot -or $part.IsSystem -or $volume.FileSystem -ne 'FAT32' -or
-    $part.GptType -ne '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}') {
-    throw "Target ${DriveLetter}: must be a FAT32 EFI System Partition on an external USB drive."
-}
-
-$targetRoot = "${DriveLetter}:\"
-Write-Host "Deploying Yoga Slim 7x Stage 1 ESP to $targetRoot (Disk $($part.DiskNumber): $($disk.FriendlyName), Bus=$($disk.BusType))..."
-$sourceRoot = (Resolve-Path -LiteralPath $SourceEsp).ProviderPath.TrimEnd('\')
-foreach ($source in Get-ChildItem -LiteralPath (Join-Path $sourceRoot 'EFI') -Recurse -File) {
-    $relative = $source.FullName.Substring($sourceRoot.Length + 1)
-    $target = Join-Path $targetRoot $relative
-    $null = New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force
-    Copy-Item -LiteralPath $source.FullName -Destination $target -Force
-    if ((Get-FileHash -LiteralPath $source.FullName).Hash -ne (Get-FileHash -LiteralPath $target).Hash) {
-        throw "Readback hash mismatch for $relative"
-    }
-    Write-Host "Verified $relative"
-}
-Write-Host "Safely eject ${DriveLetter}: after verifying the bundle manifest."
-'''
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import adt  # noqa: E402
@@ -83,23 +38,20 @@ def main():
     parser.add_argument('--unixnu-efi', required=True, type=Path)
     parser.add_argument('--darwinboot-efi', required=True, type=Path)
     parser.add_argument('--kernel', required=True, type=Path)
-    parser.add_argument('--root-policies', type=Path)
-    parser.add_argument('--data-seed', type=Path)
+    parser.add_argument('--root-policies', required=True, type=Path)
+    parser.add_argument('--data-seed', required=True, type=Path)
     parser.add_argument('--output-dir', required=True, type=Path)
     parser.add_argument('--unique-chip-id')
     args = parser.parse_args()
-    usb_root = args.root_policies is not None
-    if usb_root != (args.data_seed is not None):
-        parser.error('--root-policies and --data-seed must be supplied together')
-    if usb_root:
-        with args.kernel.open('rb') as kernel, args.root_policies.open('rb') as policies, args.data_seed.open('rb') as seed:
-            mach_magic, cpu, _, kind = struct.unpack('<4I', kernel.read(16))
-            if (mach_magic, cpu, kind) != (0xfeedfacf, 0x100000c, 12):
-                parser.error('USB root requires the prelinked arm64 fileset')
-            if struct.unpack('<8sQQQ', policies.read(32)) != (b'VROOTB01', 1, 3, args.root_policies.stat().st_size):
-                parser.error('USB root requires a complete three-volume policy bundle')
-            if seed.read(8) != b'DBRDISK1':
-                parser.error('USB root requires a packed Data seed')
+    with args.kernel.open('rb') as kernel, args.root_policies.open('rb') as policies, args.data_seed.open('rb') as seed:
+        mach_magic, cpu, _, kind = struct.unpack('<4I', kernel.read(16).ljust(16, b'\0'))
+        if (mach_magic, cpu, kind) != (0xfeedfacf, 0x100000c, 12):
+            parser.error('USB root requires the prelinked arm64 fileset')
+        policy_header = struct.unpack('<8sQQQ', policies.read(32).ljust(32, b'\0'))
+        if policy_header != (b'VROOTB01', 1, 3, args.root_policies.stat().st_size):
+            parser.error('USB root requires a complete three-volume policy bundle')
+        if seed.read(8) != b'DBRDISK1':
+            parser.error('USB root requires a packed Data seed')
 
     unixnu_root = args.unixnu_root.resolve()
     seed, seed_source = platform_seed(args.unique_chip_id, unixnu_root)
@@ -124,7 +76,7 @@ def main():
     boot_dir.mkdir(parents=True, exist_ok=True)
     payloads_dir.mkdir(parents=True, exist_ok=True)
 
-    board_config, adt_bytes, v3_adt = adt.generate(unixnu_root, device_root, out_dir, seed, usb_root)
+    board_config, adt_bytes, v3_adt = adt.generate(unixnu_root, device_root, out_dir, seed)
     v3_adt_path = payloads_dir / 'kernel.macho.v3.adt'
     v3_adt_path.write_bytes(v3_adt)
     adt.check_v3(v3_adt)
@@ -134,46 +86,20 @@ def main():
 
     payload_cfg = board_config.get('payload', {})
     kernel_args = ' '.join(str(x) for x in payload_cfg.get('kernel_args', ['-v', 'serial=3', 'vc-text=1', 'timebase-hz=19200000', 'debug=0x14e']))
-    if usb_root:
-        kernel_args += ' native-source-storage=1 yoga-usb-root=1'
-        shutil.copy2(args.root_policies, payloads_dir / 'kernel.macho.vroot')
-        shutil.copy2(args.data_seed, payloads_dir / 'scratch-data.img')
-    early_reset_args = f'yoga-early-reset=1 {kernel_args}'
-    early_reset_kernel = 'kernel.early-reset.macho'
-    reset_after = '_PE_init_platform'
-    reset_delay = 4
-    probe_script = unixnu_root / 'scripts/patch-xnu-entry-probe.py'
-    font_root = device_root / 'tools/uefi-font'
-    font = font_root / 'Silicon/Silicium/SiliciumPkg/Library/FrameBufferSerialPortLib/Font.h'
-    if not font.is_file():
-        raise SystemExit(f'Missing panic-screen font: {font}')
-    probe_env = dict(os.environ, UNIXNU_UEFI=str(font_root))
+    kernel_args += ' native-source-storage=1 yoga-usb-root=1'
+    shutil.copy2(args.root_policies, payloads_dir / 'kernel.macho.vroot')
+    shutil.copy2(args.data_seed, payloads_dir / 'scratch-data.img')
     seal_script = unixnu_root / 'scripts/seal-source-crypto-kernel.py'
     seal_env = dict(
         os.environ,
         UNIXNU_XNU_ARCH='arm64e',
         UNIXNU_IOS_VERSION=str(board_config.get('os', {}).get('ios_version', '27.0')),
     )
-    variants = (
-        ('kernel.macho', kernel_args, ['--panic-screen', '--no-reset']),
-        (early_reset_kernel, early_reset_args, ['--reset-after', reset_after, '--reset-delay', str(reset_delay)]),
-    ) if not usb_root else (('kernel.macho', kernel_args, []),)
-    for name, boot_args, probe_args in variants:
-        kernel_dst = payloads_dir / name
-        shutil.copy2(args.kernel, kernel_dst)
-        (payloads_dir / f'{name}.adt').write_bytes(adt_bytes)
-        if probe_args:
-            subprocess.run(
-                [sys.executable, str(probe_script), str(kernel_dst), *probe_args],
-                env=probe_env,
-                cwd=unixnu_root,
-                check=True,
-            )
-        subprocess.run(
-            [sys.executable, str(seal_script), str(kernel_dst), '--kernel-args', boot_args],
-            env=seal_env,
-            check=True,
-        )
+    kernel_dst = payloads_dir / 'kernel.macho'
+    shutil.copy2(args.kernel, kernel_dst)
+    (payloads_dir / 'kernel.macho.adt').write_bytes(adt_bytes)
+    subprocess.run([sys.executable, str(seal_script), str(kernel_dst), '--kernel-args', kernel_args], env=seal_env,
+                   check=True)
     title = payload_cfg.get('title', 'UniXNU macOS 27.3 (Yoga Slim 7x)')
     unixnu_toml = (
         'version = 1\n'
@@ -189,22 +115,22 @@ def main():
         f'title = {json.dumps(title)}\n'
         'type = "xnu"\n'
         'path = "Payloads/kernel.macho"\n'
-        + ('initrd = "Payloads/scratch-data.img"\n' if usb_root else '') +
+        'initrd = "Payloads/scratch-data.img"\n'
         f'args = {json.dumps(kernel_args)}\n'
         '[[entry]]\n'
         'id = "xnu-v3"\n'
         f'title = {json.dumps(title + " - V3 NVRAM and identity")}\n'
         'type = "xnu"\n'
         'path = "Payloads/kernel.macho"\n'
-        + ('initrd = "Payloads/scratch-data.img"\n' if usb_root else '') +
+        'initrd = "Payloads/scratch-data.img"\n'
         f'args = {json.dumps(kernel_args + " yoga-nvram=v3")}\n'
-        + ('[[entry]]\n'
-           'id = "xnu-panic-test"\n'
-           f'title = {json.dumps(title + " - USB panic self-test")}\n'
-           'type = "xnu"\n'
-           'path = "Payloads/kernel.macho"\n'
-           'initrd = "Payloads/scratch-data.img"\n'
-           f'args = {json.dumps(kernel_args + " yoga-panic-test=1")}\n' if usb_root else '') +
+        '[[entry]]\n'
+        'id = "xnu-panic-test"\n'
+        f'title = {json.dumps(title + " - USB panic self-test")}\n'
+        'type = "xnu"\n'
+        'path = "Payloads/kernel.macho"\n'
+        'initrd = "Payloads/scratch-data.img"\n'
+        f'args = {json.dumps(kernel_args + " yoga-panic-test=1")}\n'
         '[[entry]]\n'
         'id = "reset"\n'
         'title = "Restart"\n'
@@ -212,25 +138,17 @@ def main():
         'action = "reset"\n'
     )
     (esp_dir / 'EFI/UniXNU/unixnu.toml').write_text(unixnu_toml)
-    scripts = [out_dir / 'deploy-usb.ps1']
-    if usb_root:
-        shutil.copy2(device_root / 'tools/deploy-usb-root.ps1', scripts[0])
-        scripts.append(out_dir / 'restart-to-macos.ps1')
-        shutil.copy2(device_root / 'tools/restart-to-macos.ps1', scripts[1])
-    else:
-        scripts[0].write_text(DEPLOY_PS1)
-
-    font_notice = out_dir / 'FONT-NOTICE.txt'
-    notice = font.read_text(encoding='utf-8').split('**/', 1)[0].removeprefix('/**')
-    font_notice.write_text(notice.strip('\n') + '\n', encoding='utf-8')
-    files = sorted(p for p in [*scripts, font_notice, *esp_dir.rglob('*')] if p.is_file())
+    scripts = [out_dir / 'deploy-usb.ps1', out_dir / 'restart-to-macos.ps1']
+    shutil.copy2(device_root / 'tools/deploy-usb-root.ps1', scripts[0])
+    shutil.copy2(device_root / 'tools/restart-to-macos.ps1', scripts[1])
+    files = sorted(p for p in [*scripts, *esp_dir.rglob('*')] if p.is_file())
     hashes = {}
     for path in files:
         with path.open('rb') as stream:
             hashes[path.relative_to(out_dir).as_posix()] = hashlib.file_digest(stream, 'sha256').hexdigest()
     manifest = {
         'boot_args': kernel_args,
-        'usb_root_extent_required': usb_root,
+        'usb_root_extent_required': True,
         'identity': {
             'os_profile': board_config['board']['os_profile'],
             'model': board_config['adt']['root']['string']['model'],
@@ -241,13 +159,10 @@ def main():
         'files': {p.relative_to(out_dir).as_posix(): p.stat().st_size for p in files},
         'sha256': hashes,
     }
-    if not usb_root:
-        manifest['early_reset'] = {'after': reset_after, 'delay_seconds': reset_delay, 'boot_args': early_reset_args}
     manifest_path = out_dir / 'manifest.json'
     manifest_path.write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
 
-    artifact = 'yoga-slim7x-usb-root-esp' if usb_root else 'yoga-slim7x-stage1-esp'
-    zip_path = out_dir / f'{artifact}.zip'
+    zip_path = out_dir / 'yoga-slim7x-usb-root-esp.zip'
     with zipfile.ZipFile(zip_path, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
         for path in [manifest_path, *files]:
             zf.write(path, path.relative_to(out_dir).as_posix())
