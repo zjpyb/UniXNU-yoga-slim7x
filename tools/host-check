@@ -2,15 +2,10 @@
 # Checks that need no IPSW or build output, including the default and V3 ADTs; CI's host-check job runs this unchanged.
 #   tools/host-check <UniXNU checkout> [base revision]
 set -euo pipefail
+: "${1:?usage: tools/host-check <UniXNU checkout> [base revision]}"
 device="$(cd "$(dirname "$0")/.." && pwd)"
 core="$(cd "$1" && pwd)"
-work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
 
 python3 "$core/scripts/porting-record.py" check --device "$device" ${2:+--base "$2"}
 (cd "$core" && python3 -m unittest tests/build/test_devicetree.py)
-(cd "$device" && python3 -m unittest discover -s tools -p 'test_*.py')
-cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
-  -o "$work/identity-host" "$device/tools/darwinboot/identity-host.c"
-"$work/identity-host"
-python3 "$device/tools/darwinboot/adt.py" "$core" "$work/identity-host"
+(cd "$device" && UNIXNU_ROOT="$core" python3 -m unittest discover -s tools/tests -p 'test_*.py')

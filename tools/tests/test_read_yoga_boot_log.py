@@ -10,12 +10,13 @@ import tempfile
 import unittest
 import zlib
 
-SCRIPT = Path(__file__).with_name('read-yoga-boot-log.py')
+TOOLS = Path(__file__).resolve().parents[1]
+SCRIPT = TOOLS / 'read-yoga-boot-log.py'
 spec = importlib.util.spec_from_file_location('read_yoga_boot_log', SCRIPT)
 reader = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(reader)
 
-SOURCE = (Path(__file__).parents[1] / 'package/yoga-usb/YogaBootLog.cpp').read_text()
+SOURCE = (TOOLS.parent / 'package/yoga-usb/YogaBootLog.cpp').read_text()
 _table = SOURCE[SOURCE.index('table[] = {'):]
 TABLE = tuple(int(value, 16) for value in re.findall(r'0x[0-9a-f]{8}', _table[:_table.index('};')]))
 assert len(TABLE) == 16, 'crcUpdate table not found in YogaBootLog.cpp'
@@ -46,6 +47,17 @@ SELF_TEST = ((0, 10, b'ordinary', 0, None), (1, 11, b'panic', 1, None))
 
 
 class ReadYogaBootLogTest(unittest.TestCase):
+    def test_geometry_matches_the_kernel_writer(self):
+        writer = {}
+        for name, value in re.findall(r'constexpr unsigned (k\w+) = ([^;]+);', SOURCE):
+            try:
+                writer[name] = eval(value, {}, writer)
+            except NameError:
+                pass
+        self.assertEqual(reader.BLOCK, writer['kBlockBytes'])
+        self.assertEqual(reader.CAPACITY, writer['kLogBytes'])
+        self.assertEqual(reader.BLOCK + 2 * reader.SLOT, writer['kFileBlocks'] * writer['kBlockBytes'])
+
     def test_kernel_crc_matches_zlib(self):
         for payload in (b'', b'123456789', bytes(range(256)) * 9):
             self.assertEqual(kernel_crc(payload), zlib.crc32(payload))

@@ -36,6 +36,7 @@ findings = [
   "ci.yml runs tools/host-check on ubuntu-latest for every push and pull request: the porting record checked against the pushed or pull request base with the pinned core, the core ADT test, the device Python tests and the DarwinBoot identity test under ASan and UBSan. Its macOS build-check job runs only when started by hand. package.yml, the unmodified template, and porting-record.yml, which checked against UniXNU main, are removed.",
   "Each repository file has one owner area in porting.toml; only dts/** is shared, by firmware and memory, because the one device tree holds the memory map. The workflows belong to configuration, the Windows and USB tools to the area they serve.",
   "ci.yml build-check signs the pinned windows with tools/prepare-root-policies.py and builds the kernel, prelink and EFI loaders without a Data seed. The identity host test and the ADT checks run in host-check instead.",
+  "tools/host-check runs the porting record, the core ADT test and every unit test under tools/tests, with UNIXNU_ROOT set for the ADT test.",
 ]
 completion = ["Source pins resolve cleanly, porting-record check passes, and Stage 1 macOS 27.3 kernel builds in CI."]
 limits = ["Initial Stage 1 bring-up; storage, GPU, Wi-Fi/BT, and I2C-HID are staged for subsequent milestones."]
@@ -46,7 +47,7 @@ evidence = []
 id = "firmware"
 status = "planned"
 components = ["DarwinBoot"]
-paths = ["proprietary-files.txt", "dts/**", "tools/patch-darwinboot-el2.py", "tools/darwinboot/**", "tools/set-yoga-identity.ps1", "tools/collect-windows-inventory.ps1"]
+paths = ["proprietary-files.txt", "dts/**", "tools/patch-darwinboot-el2.py", "tools/darwinboot/**", "tools/tests/identity-host.c", "tools/tests/test_adt.py", "tools/set-yoga-identity.ps1", "tools/collect-windows-inventory.ps1"]
 inputs = ["Stock Lenovo ARM64 UEFI firmware with GOP 2944x1840 eDP scanout and external USB ESP (Disk 1 Partition 2)."]
 configuration = ["Boot UniXNU.efi / Payloads/DarwinBoot.efi directly from external USB ESP without modifying internal NVMe."]
 procedure = ["Build DarwinBoot.efi and verify UEFI handoff to EL1 kernel entry."]
@@ -69,6 +70,7 @@ findings = [
   "tools/restart-to-macos.ps1 boots the USB ESP once through a UEFI Boot#### entry and BootNext and leaves BootOrder unchanged. Whether the Lenovo firmware honours a BootNext written from Windows is pending the first hardware run.",
   "tools/darwinboot/adt.py holds the ADT generation and V3 identity transform the packer uses. Run as a check from tools/host-check, it builds both trees with the public development seed, applies a synthetic identity and validates them, with no build output.",
   "tools/collect-windows-inventory.ps1 belongs to the hardware evidence of this area: it exports the ACPI tables, USB, PnP, memory and DriverStore data the device tree and proprietary-files.txt are built from. Its main C# block is passed non-literal compiler parameters, so the Windows CI does not compile it.",
+  "The identity host test and the ADT check are unit tests in tools/tests: test_adt.py builds identity-host.c under ASan and UBSan, runs its self-test, and checks the generated default and V3 trees after applying a synthetic identity.",
 ]
 completion = ["DarwinBoot validates kernel/ADT/trustcache and hands off at EL1 with GOP framebuffer active."]
 limits = ["The revised Stage 1 kernel needs hardware verification beyond the magenta marker."]
@@ -269,7 +271,7 @@ evidence = []
 id = "diagnostics"
 status = "planned"
 components = []
-paths = ["scripts/*diag*", "tools/read-yoga-boot-log.py", "tools/test_read_yoga_boot_log.py", "tools/capture-yoga-cdc.ps1", "tools/restart-to-macos.ps1", "package/yoga-cdc/*", "patches/unixnu/**", "patches/xnu/series", "patches/xnu/yoga-early-boot-log.patch", "patches/xnu/yoga-boot-diagnostics.patch"]
+paths = ["scripts/*diag*", "tools/read-yoga-boot-log.py", "tools/tests/test_read_yoga_boot_log.py", "tools/capture-yoga-cdc.ps1", "tools/restart-to-macos.ps1", "package/yoga-cdc/*", "patches/unixnu/**", "patches/xnu/series", "patches/xnu/yoga-early-boot-log.patch", "patches/xnu/yoga-boot-diagnostics.patch"]
 inputs = ["GOP vc-text=1 framebuffer console and USB CDC serial logging."]
 configuration = ["Select the GOP text console with -v serial=0 vc-text=1."]
 procedure = ["Capture early DarwinBoot and XNU console output on screen and serial."]
@@ -301,6 +303,7 @@ findings = [
   "Yoga 1fb9bdf displayed stage 04 and the first panic at IOService.cpp:5399 on its panel. Windows found two empty USB snapshot slots. The x86 monitor captured zero CDC bytes.",
   "Yoga be61b52 displayed stage 10 and the first six logical lines of the alignment panic. Stage 10 establishes that page-table finalization returned and BSD startup reached the root transport.",
   "Yoga 0ed4a2c continued printing normal console characters across the enlarged panic text. The panic screen now takes ownership before the pinned boot progress redirect and normal framebuffer output. The first formatted panic is appended explicitly to the captured console stream.",
+  "The boot log decoder test also checks the decoder's block, slot and file geometry against the constants of the kernel writer in YogaBootLog.cpp.",
 ]
 completion = ["Early boot logs captured cleanly for every stage."]
 limits = ["XNU USB persistence depends on the controller and the external log extent becoming available. The writer preserves the first and last MiB if the log exceeds 2 MiB. CDC preserves console output from before enumeration once the native poller starts; failures before that startup point cannot be transmitted by the poller."]
@@ -315,7 +318,7 @@ evidence = []
 id = "packaging"
 status = "planned"
 components = ["XnuPrelink"]
-paths = ["scripts/package.sh", "tools/pack-stage1-esp.py", "tools/deploy-usb-root.ps1", "tools/tests/**"]
+paths = ["scripts/package.sh", "tools/pack-stage1-esp.py", "tools/deploy-usb-root.ps1", "tools/tests/windows-tools.Tests.ps1"]
 inputs = ["UniXNU Format 2 packaging and macos-26 GitHub Actions CI."]
 configuration = ["Deliverables are built manually when needed: the build signs the pinned IPSW windows, prelinks the native EL1 4 KiB kernel, builds the EFI loaders and packs them with the verified policy bundle and the preserved Data seed. GitHub Actions only verify the build."]
 procedure = ["Run tools/host-check <UniXNU checkout> [base] before pushing; ci.yml runs it on every push to main and dev and on pull requests. Start ci.yml by hand for the clean macOS build check after changing a pin or the toolchain."]

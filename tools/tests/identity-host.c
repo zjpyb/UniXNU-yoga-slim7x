@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Host test of YogaIdentity.h with synthetic identities:
-//   cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -o identity-host tools/darwinboot/identity-host.c
+//   cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I tools/darwinboot -o identity-host tools/tests/identity-host.c
 //   ./identity-host [kernel.macho.adt kernel.macho.v3.adt applied.adt]
 // With paths it also requires the packaged default ADT to carry no slots, and applies the test identity to the packaged
 // V3 ADT for tools/darwinboot/check-v3-adt.py --applied.

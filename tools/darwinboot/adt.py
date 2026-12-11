@@ -1,18 +1,10 @@
-#!/usr/bin/env python3
-"""The Yoga ADTs: the default tree from the device tree and its V3 identity variant.
-
-Run as a check, it builds both with the public development seed, applies a synthetic identity with
-tools/darwinboot/identity-host and validates the results with check-v3-adt.py.
-"""
-import argparse
+"""The Yoga ADTs: the default tree from the device tree and its V3 identity variant."""
 import json
 from pathlib import Path
 import struct
 import subprocess
 import sys
-import tempfile
 
-HERE = Path(__file__).resolve().parent
 DEVELOPMENT_SEED = '0x1122334455667788'
 NVRAM_V3_BANK = 0x10000
 CHRP_NVRAM = ('nvram-bank-size', 'nvram-bank-count', 'nvram-current-bank', 'nvram-proxy-data')
@@ -84,24 +76,3 @@ def generate(unixnu_root, device_root, work, seed, storage):
     from unixnu import devicetree
     default = devicetree.generate(dtb, board, unique_chip_id=seed, root_policies=storage, data=storage)
     return board, default, v3_identity_adt(default)
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('unixnu_root', type=Path)
-    parser.add_argument('identity_host', type=Path, help='built tools/darwinboot/identity-host.c')
-    args = parser.parse_args()
-    with tempfile.TemporaryDirectory() as work:
-        work = Path(work)
-        _, default, v3 = generate(args.unixnu_root.resolve(), HERE.parents[1], work, DEVELOPMENT_SEED, True)
-        (work / 'default.adt').write_bytes(default)
-        (work / 'v3.adt').write_bytes(v3)
-        check = [sys.executable, str(HERE / 'check-v3-adt.py')]
-        subprocess.run([*check, str(work / 'v3.adt')], check=True)
-        subprocess.run([str(args.identity_host.resolve()), str(work / 'default.adt'), str(work / 'v3.adt'),
-                        str(work / 'applied.adt')], check=True)
-        subprocess.run([*check, '--applied', str(work / 'applied.adt')], check=True)
-
-
-if __name__ == '__main__':
-    main()
