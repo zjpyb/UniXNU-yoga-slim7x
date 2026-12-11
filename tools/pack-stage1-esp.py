@@ -58,7 +58,7 @@ foreach ($source in Get-ChildItem -LiteralPath (Join-Path $sourceRoot 'EFI') -Re
 Write-Host "Safely eject ${DriveLetter}: after verifying the bundle manifest."
 '''
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / 'darwinboot'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import adt  # noqa: E402
 
 
@@ -127,7 +127,7 @@ def main():
     board_config, adt_bytes, v3_adt = adt.generate(unixnu_root, device_root, out_dir, seed, usb_root)
     v3_adt_path = payloads_dir / 'kernel.macho.v3.adt'
     v3_adt_path.write_bytes(v3_adt)
-    subprocess.run([sys.executable, str(device_root / 'tools/darwinboot/check-v3-adt.py'), str(v3_adt_path)], check=True)
+    adt.check_v3(v3_adt)
 
     shutil.copy2(args.unixnu_efi, boot_dir / 'BOOTAA64.EFI')
     shutil.copy2(args.darwinboot_efi, payloads_dir / 'DarwinBoot.efi')

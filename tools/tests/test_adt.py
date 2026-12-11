@@ -12,7 +12,7 @@ import tempfile
 import unittest
 
 TOOLS = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(TOOLS / 'darwinboot'))
+sys.path.insert(0, str(TOOLS))
 import adt  # noqa: E402
 
 SANITIZE = ['-std=c11', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-fno-sanitize-recover=all']
@@ -41,10 +41,24 @@ class AdtTest(unittest.TestCase):
         paths = [self.work / name for name in ('default.adt', 'v3.adt', 'applied.adt')]
         paths[0].write_bytes(default)
         paths[1].write_bytes(v3)
-        check = [sys.executable, str(TOOLS / 'darwinboot/check-v3-adt.py')]
-        subprocess.run([*check, str(paths[1])], check=True, capture_output=True)
+        adt.check_v3(v3)
         subprocess.run([str(self.host), *map(str, paths)], check=True, capture_output=True)
-        subprocess.run([*check, '--applied', str(paths[2])], check=True, capture_output=True)
+        adt.check_v3(paths[2].read_bytes(), applied=True)
+
+    def test_rejects_malformed_trees(self):
+        core = os.environ.get('UNIXNU_ROOT')
+        if not core:
+            self.skipTest('set UNIXNU_ROOT to a UniXNU checkout')
+        _, default, v3 = adt.generate(Path(core).resolve(), TOOLS.parent, self.work, adt.DEVELOPMENT_SEED, True)
+        for data in (v3[:-4], v3 + bytes(4), default):
+            with self.assertRaises(ValueError):
+                adt.check_v3(data)
+        with self.assertRaises(ValueError):
+            adt.v3_identity(v3)
+        (props, _), _ = adt.decode(default)
+        duplicate = adt.encode(([*props, props[0]], adt.decode(default)[0][1]))
+        with self.assertRaises(ValueError):
+            adt.decode(duplicate)
 
 
 if __name__ == '__main__':
