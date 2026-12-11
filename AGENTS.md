@@ -39,9 +39,10 @@ scripts/package.sh --os <profile> --uefi ../uefi-example
 ```
 
 The platform seed (`UNIXNU_UNIQUE_CHIP_ID`) and the firmware checkout are not in
-any repository. `.github/workflows/package.yml` runs the same script on a macOS
-runner: run it in a fork, set the seed as the fork's secret, download the images,
-then delete the run.
+any repository. This repository has no `package.yml`: the release pack step
+builds only an Android boot image, and every deliverable is built on the local
+build host. GitHub Actions only verify: `ci.yml` runs `tools/host-check` and,
+when started by hand, a clean macOS build.
 
 For a Mu-Silicium initrd payload, include `UniXNURamDiskDxe`, DiskIoDxe and
 FAT support in the firmware DSC and FDF. Follow

@@ -33,6 +33,7 @@ findings = [
   "stage1-kernel.yml runs the DarwinBoot identity host test before building DarwinBoot and, after packing, requires the default ADT to carry no identity slots and applies a synthetic identity to the V3 ADT.",
   ".gitignore excludes Identity.bin and its staging file in any letter case.",
   "Proprietary inputs stay under the ignored .cache/firmware directory, as the device repository layout requires; .gitignore excludes /.cache/.",
+  "ci.yml runs tools/host-check on ubuntu-latest for every push and pull request: the porting record checked against the pushed or pull request base with the pinned core, the core ADT test, the device Python tests and the DarwinBoot identity test under ASan and UBSan. Its macOS build-check job runs only when started by hand. package.yml, the unmodified template, and porting-record.yml, which checked against UniXNU main, are removed.",
   "Each repository file has one owner area in porting.toml; only dts/** is shared, by firmware and memory, because the one device tree holds the memory map. The workflows belong to configuration, the Windows and USB tools to the area they serve.",
 ]
 completion = ["Source pins resolve cleanly, porting-record check passes, and Stage 1 macOS 27.3 kernel builds in CI."]
@@ -313,7 +314,7 @@ components = ["XnuPrelink"]
 paths = ["scripts/package.sh", "tools/pack-stage1-esp.py", "tools/deploy-usb-root.ps1", "tools/collect-windows-inventory.ps1", "tools/tests/**"]
 inputs = ["UniXNU Format 2 packaging and macos-26 GitHub Actions CI."]
 configuration = ["stage1-kernel.yml validates the porting record, signs and validates the pinned IPSW windows, prelinks the native EL1 4 KiB kernel, and packages it with the EFI loaders, verified policy bundle and Data seed."]
-procedure = ["Run stage1-kernel.yml and porting-record.yml on every push to main."]
+procedure = ["Run tools/host-check <UniXNU checkout> [base] before pushing; ci.yml runs it on every push to main and dev and on pull requests. Start ci.yml by hand for the clean macOS build check after changing a pin or the toolchain."]
 findings = [
   "macos-26 hosted runner starts immediately without queue delay.",
   "The USB root ESP requires a successful prelink. CI seals the fileset and includes the owner policy bundle and packed Data on the ESP. DarwinBoot accepts the complete policy bundle for this profile.",
@@ -343,6 +344,6 @@ findings = [
   "windows-tools.yml parses every tools/*.ps1 with Windows PowerShell 5.1, runs PSScriptAnalyzer at error severity, compiles each Add-Type made only of source parameters and string constants, and unit-tests the FirmwareBoot load option encoder and decoder without touching firmware variables or disks.",
 ]
 completion = ["CI produces verified DTB, DarwinBoot.efi, and macOS 27.3 kernelcache."]
-limits = ["Verified build and archive from CI; hardware boot and reset are pending.", "package.yml is still the unmodified template, and unixnu.lock is not committed; the CI fetch step resolves sources on each run."]
+limits = ["Verified build and archive from CI; hardware boot and reset are pending.", "unixnu.lock is not committed; the CI fetch step resolves sources on each run."]
 next_action = ["Validate the full prelink artifact and integrate the external root and Data payload for Yoga Slim 7x."]
 evidence = []

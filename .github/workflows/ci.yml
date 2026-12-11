@@ -1,31 +1,63 @@
-name: Yoga Slim 7x (macOS 27.3 USB root ESP)
+name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
-env:
-  HOMEBREW_NO_AUTO_UPDATE: 1
-  HOMEBREW_NO_INSTALL_CLEANUP: 1
-  HOMEBREW_NO_ENV_HINTS: 1
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  build-stage1-esp:
+  host-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          path: UniXNU-yoga-slim7x
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: zjpyb/UniXNU
+          ref: 53556b8fce6ee4fef9ebe5c06fd53b78eef47e7e
+          path: UniXNU
+          persist-credentials: false
+      - run: sudo apt-get install -y --no-install-recommends device-tree-compiler
+      - name: Porting record, host tests and identity test
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]] || ! git -C UniXNU-yoga-slim7x cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            BASE=
+          fi
+          UniXNU-yoga-slim7x/tools/host-check UniXNU $BASE
+
+  # A clean-runner build of the pinned sources, run by hand after a pin or toolchain change.
+  build-check:
+    if: github.event_name == 'workflow_dispatch'
+    needs: host-check
     runs-on: macos-26
     timeout-minutes: 120
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      HOMEBREW_NO_ENV_HINTS: 1
     steps:
       - name: Check out device repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           path: UniXNU-yoga-slim7x
           persist-credentials: false
 
       - name: Check out zjpyb/UniXNU
-        uses: actions/checkout@v4
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: zjpyb/UniXNU
           ref: 53556b8fce6ee4fef9ebe5c06fd53b78eef47e7e
@@ -33,7 +65,7 @@ jobs:
           persist-credentials: false
 
       - name: Check out the verified storage runtime
-        uses: actions/checkout@v4
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: UniXNU/UniXNU-sheng
           ref: 00ba90984e831e4c6ce30ec3d8a56e6434e9f1af
@@ -56,18 +88,6 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version || true
           xcrun --sdk macosx --show-sdk-version
-
-      - name: Check Format 2 porting record
-        working-directory: UniXNU
-        run: python3 scripts/porting-record.py check --device ../UniXNU-yoga-slim7x
-
-      - name: Test the ADT interrupt provider conversion
-        working-directory: UniXNU
-        run: python3 -m unittest tests/build/test_devicetree.py
-
-      - name: Test the USB boot log decoder
-        working-directory: UniXNU-yoga-slim7x
-        run: python3 -m unittest discover -s tools -p 'test_*.py'
 
       - name: Resolve defconfig, fetch components & IPSW members, assemble tree
         working-directory: UniXNU
