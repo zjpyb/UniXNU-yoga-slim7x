@@ -271,6 +271,13 @@ def main():
         'path = "Payloads/kernel.macho"\n'
         + ('initrd = "Payloads/scratch-data.img"\n' if usb_root else '') +
         f'args = {json.dumps(kernel_args + " yoga-nvram=v3")}\n'
+        + ('[[entry]]\n'
+           'id = "xnu-panic-test"\n'
+           f'title = {json.dumps(title + " - USB panic self-test")}\n'
+           'type = "xnu"\n'
+           'path = "Payloads/kernel.macho"\n'
+           'initrd = "Payloads/scratch-data.img"\n'
+           f'args = {json.dumps(kernel_args + " yoga-panic-test=1")}\n' if usb_root else '') +
         '[[entry]]\n'
         'id = "reset"\n'
         'title = "Restart"\n'

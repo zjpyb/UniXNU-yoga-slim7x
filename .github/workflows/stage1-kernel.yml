@@ -65,6 +65,10 @@ jobs:
         working-directory: UniXNU
         run: python3 -m unittest tests/build/test_devicetree.py
 
+      - name: Test the USB boot log decoder
+        working-directory: UniXNU-yoga-slim7x
+        run: python3 -m unittest discover -s tools -p 'test_*.py'
+
       - name: Resolve defconfig, fetch components & IPSW members, assemble tree
         working-directory: UniXNU
         run: |

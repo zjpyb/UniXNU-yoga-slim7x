@@ -3,8 +3,11 @@
 #include "usb_msc.h"
 
 #include <IOKit/IOLib.h>
+#include <kern/debug.h>
 #include <kern/thread.h>
 #include <pexpert/pexpert.h>
+
+extern "C" void yoga_boot_stage(const char *stage);
 
 namespace {
 constexpr unsigned kBlockBytes = 4096;
@@ -213,6 +216,13 @@ extern "C" void yoga_bootlog_start(void)
     }
     __atomic_store_n(&ready, true, __ATOMIC_RELEASE);
     printf("Yoga boot log: verified external log region\n");
+    unsigned int panicTest = 0;
+    if (PE_parse_boot_argn("yoga-panic-test", &panicTest, sizeof(panicTest)) && panicTest == 1) {
+        // Before the worker starts, so the ordinary and panic snapshots fill both slots in order.
+        yoga_boot_stage("Panic self-test");
+        const bool committed = save(false);
+        panic("Yoga panic self-test (periodic snapshot %s)", committed ? "committed" : "failed");
+    }
     thread_t thread;
     if (kernel_thread_start(worker, nullptr, &thread) == KERN_SUCCESS) {
         thread_deallocate(thread);

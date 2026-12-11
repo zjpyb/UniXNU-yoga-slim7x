@@ -219,7 +219,8 @@ if ((Get-FileHash -LiteralPath $configSource).Hash -ne $configDigest) { throw 'C
 $config = [IO.File]::ReadAllText($configSource)
 $config = $config.Replace('Payloads/', ($deployment.Replace('\', '/') + '/'))
 $storageArgs = "yoga-usb-root-lba=$lba yoga-usb-root-sectors=$sectors yoga-usb-log-lba=$logLba yoga-usb-log-id=$logId"
-foreach ($entryArgs in @($manifest.boot_args, ($manifest.boot_args + ' yoga-nvram=v3'))) {
+foreach ($entryArgs in @($manifest.boot_args, ($manifest.boot_args + ' yoga-nvram=v3'),
+                         ($manifest.boot_args + ' yoga-panic-test=1'))) {
     $arg = 'args = "' + $entryArgs + '"'
     if ([regex]::Matches($config, [regex]::Escape($arg)).Count -ne 1) { throw 'Unexpected CI boot arguments.' }
     $config = $config.Replace($arg, ('args = "' + $entryArgs + ' ' + $storageArgs + '"'))
