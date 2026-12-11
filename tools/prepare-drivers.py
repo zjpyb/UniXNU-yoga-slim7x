@@ -3,8 +3,8 @@
 
   tools/prepare-drivers.py --unixnu-root CORE --output DIR
 
-Prints the --local-module arguments that point every later unixnu command at the copies, so the core checkout stays
-unmodified and the bundle version can record it as clean.
+Prints one --local-module=driver:NAME=PATH argument per line for every later unixnu command, so the core checkout
+stays unmodified and the bundle version can record it as clean.
 """
 import argparse
 import io
@@ -49,8 +49,8 @@ def main():
         else:
             subprocess.run([sys.executable, str(DEVICE / 'tools/patch-darwinboot-el2.py'), '--driver-dir', str(copy)],
                            check=True, stdout=sys.stderr)
-        modules.append(f'--local-module driver:{name}={copy}')
-    print(' '.join(modules))
+        modules.append(f'--local-module=driver:{name}={copy}')
+    print('\n'.join(modules))
 
 
 if __name__ == '__main__':

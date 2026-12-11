@@ -33,12 +33,19 @@ jobs:
       - name: Porting record, host tests and identity test
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
           [[ "$BASE" =~ ^0+$ ]] && BASE=
           if [[ -n "$BASE" ]] && ! git -C UniXNU-yoga-slim7x cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            echo "Cannot resolve base commit $BASE" >&2
-            exit 1
+            # A force-push leaves the previous head out of the checkout; a pull request base must resolve.
+            if [[ "$EVENT_NAME" == push ]]; then
+              echo "::warning::Cannot resolve push base $BASE; skipping the base comparisons"
+              BASE=
+            else
+              echo "Cannot resolve base commit $BASE" >&2
+              exit 1
+            fi
           fi
           UniXNU-yoga-slim7x/tools/host-check UniXNU "$BASE"
 
@@ -121,20 +128,22 @@ jobs:
       - name: Patch copies of ArmCpu, ArmDTPlatform and DarwinBoot
         run: |
           set -euo pipefail
-          DRIVERS="$(python3 UniXNU-yoga-slim7x/tools/prepare-drivers.py --unixnu-root UniXNU --output "$RUNNER_TEMP/yoga-drivers")"
-          echo "UNIXNU_DRIVERS=$DRIVERS" >> "$GITHUB_ENV"
+          python3 UniXNU-yoga-slim7x/tools/prepare-drivers.py --unixnu-root UniXNU --output "$RUNNER_TEMP/yoga-drivers" \
+            > "$RUNNER_TEMP/yoga-drivers.args"
 
       - name: Build the Yoga USB System and Data kernel
         working-directory: UniXNU
         run: |
           set -euo pipefail
-          ./unixnu build kernel --skip-prelink $UNIXNU_DRIVERS
+          mapfile -t drivers < "$RUNNER_TEMP/yoga-drivers.args"
+          ./unixnu build kernel --skip-prelink "${drivers[@]}"
 
       - name: Prelink the macOS kernel and extensions
         working-directory: UniXNU
         run: |
           set -euo pipefail
-          ./unixnu build prelink $UNIXNU_DRIVERS
+          mapfile -t drivers < "$RUNNER_TEMP/yoga-drivers.args"
+          ./unixnu build prelink "${drivers[@]}"
           python3 - "$UNIXNU_OUT_DIR/kernel/kernel.json" >> "$GITHUB_STEP_SUMMARY" <<'PY'
           import json
           import sys
@@ -152,7 +161,8 @@ jobs:
           set -euo pipefail
           (
             cd UniXNU
-            ./unixnu build package --target RELEASE $UNIXNU_DRIVERS
+            mapfile -t drivers < "$RUNNER_TEMP/yoga-drivers.args"
+            ./unixnu build package --target RELEASE "${drivers[@]}"
           )
           TARGET=RELEASE \
           UNIXNU_EDK2="$UNIXNU_OUT_DIR/tree/refer/edk2" \

@@ -5,6 +5,7 @@
 """
 import argparse
 import fnmatch
+import os
 import re
 import subprocess
 import tempfile
@@ -62,9 +63,11 @@ def git_state(root, commit=None, state=None):
         if head.returncode == 0:
             if commit is not None:
                 raise ValueError(f'{root} is a Git checkout; its commit and state are read, not passed')
-            # Python bytecode caches that builds leave in core submodules are not source changes.
+            # Python bytecode caches that builds leave in core submodules are not source changes; keep the user's rules.
+            configured = git(root, 'config', '--type=path', '--get', 'core.excludesFile', check=False).stdout.strip()
+            user = Path(configured or Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'git/ignore')
             with tempfile.NamedTemporaryFile('w', suffix='.gitignore') as excludes:
-                excludes.write('__pycache__/\n*.pyc\n')
+                excludes.write((user.read_text() + '\n' if user.is_file() else '') + '__pycache__/\n*.pyc\n')
                 excludes.flush()
                 status = git(root, '-c', f'core.excludesFile={excludes.name}', 'status', '--porcelain=v1',
                              '--untracked-files=normal', '--ignore-submodules=none')
