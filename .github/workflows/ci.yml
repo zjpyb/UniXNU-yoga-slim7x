@@ -88,6 +88,7 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version || true
           xcrun --sdk macosx --show-sdk-version
+          ipsw version
 
       - name: Resolve defconfig, fetch components & IPSW members, assemble tree
         working-directory: UniXNU
@@ -100,7 +101,7 @@ jobs:
           ./unixnu ipsw fetch
           ./unixnu tree
 
-      - name: Verify and sign the matching APFS windows and generate Data
+      - name: Sign the pinned APFS windows into root policies
         working-directory: UniXNU
         run: |
           set -euo pipefail
@@ -108,7 +109,7 @@ jobs:
           echo "UNIXNU_OUT_DIR=$OUT_DIR" >> "$GITHUB_ENV"
           echo "YOGA_STORAGE_REFERENCE=$GITHUB_WORKSPACE/storage-reference" >> "$GITHUB_ENV"
           echo "YOGA_ROOT_POLICIES=$RUNNER_TEMP/yoga-root-policies" >> "$GITHUB_ENV"
-          python3 ../UniXNU-yoga-slim7x/tools/prepare-usb-root-ci.py "$OUT_DIR/tree" "$RUNNER_TEMP"
+          python3 ../UniXNU-yoga-slim7x/tools/prepare-root-policies.py --unixnu-root . --output "$RUNNER_TEMP/yoga-root-policies"
 
       - name: Build the Yoga USB System and Data kernel
         working-directory: UniXNU
@@ -119,15 +120,11 @@ jobs:
           ./unixnu build kernel --skip-prelink
 
       - name: Prelink the macOS kernel and extensions
-        id: prelink
         working-directory: UniXNU
         run: |
           set -euo pipefail
           ./unixnu build prelink
-          mkdir -p ../prelink-out
-          cp "$UNIXNU_OUT_DIR/kernel/kernel.macho" ../prelink-out/kernel.prelinked.macho
-          cp "$UNIXNU_OUT_DIR/kernel/kernel.json" ../prelink-out/prelink-report.json
-          python3 - ../prelink-out/prelink-report.json <<'PY'
+          python3 - "$UNIXNU_OUT_DIR/kernel/kernel.json" >> "$GITHUB_STEP_SUMMARY" <<'PY'
           import json
           import sys
           with open(sys.argv[1]) as stream:
@@ -136,16 +133,8 @@ jobs:
           if (not report.get('mapping_complete') or report.get('missing') or report.get('stubbed')
               or not needed.issubset(report['closure'])):
               raise SystemExit('Incomplete System/Data fileset prelink')
+          print(f"prelink closure: {len(report['closure'])} components")
           PY
-          cd ../prelink-out
-          shasum -a 256 kernel.prelinked.macho > SHA256SUMS
-
-      - name: Test the DarwinBoot boot identity
-        run: |
-          set -euo pipefail
-          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
-            -o "$RUNNER_TEMP/identity-host" UniXNU-yoga-slim7x/tools/darwinboot/identity-host.c
-          "$RUNNER_TEMP/identity-host"
 
       - name: Build UniXNU.efi and EL2-capable DarwinBoot.efi
         run: |
@@ -162,68 +151,18 @@ jobs:
           CLANG_BIN="$UNIXNU_OUT_DIR/toolchain/" \
           JOBS="$(sysctl -n hw.ncpu)" \
           bash "$UNIXNU_OUT_DIR/tree/scripts/build-darwinboot.sh"
-          ls -lh "$UNIXNU_OUT_DIR/package/Build/Out/AARCH64-RELEASE/UniXNU.efi" \
-                 "$UNIXNU_OUT_DIR/tree/build/DarwinBoot/RELEASE_CLANGPDB/AARCH64/DarwinBoot.efi"
+          for efi in "$UNIXNU_OUT_DIR/package/Build/Out/AARCH64-RELEASE/UniXNU.efi" \
+                     "$UNIXNU_OUT_DIR/tree/build/DarwinBoot/RELEASE_CLANGPDB/AARCH64/DarwinBoot.efi"; do
+            [[ -s "$efi" ]] || { echo "missing $efi" >&2; exit 1; }
+            echo "$(shasum -a 256 "$efi" | cut -c1-64) $(basename "$efi")" >> "$GITHUB_STEP_SUMMARY"
+          done
 
-      - name: Seal and verify the USB root ESP archive
-        run: |
-          set -euo pipefail
-          python3 UniXNU-yoga-slim7x/tools/pack-stage1-esp.py \
-            --unixnu-root UniXNU \
-            --device-root UniXNU-yoga-slim7x \
-            --unixnu-efi "$UNIXNU_OUT_DIR/package/Build/Out/AARCH64-RELEASE/UniXNU.efi" \
-            --darwinboot-efi "$UNIXNU_OUT_DIR/tree/build/DarwinBoot/RELEASE_CLANGPDB/AARCH64/DarwinBoot.efi" \
-            --kernel "$UNIXNU_OUT_DIR/kernel/kernel.macho" \
-            --root-policies "$UNIXNU_OUT_DIR/tree/build/sheng-source-storage/root-policies.bin" \
-            --data-seed "$RUNNER_TEMP/yoga-data.dbr" \
-            --output-dir stage1-out
-          "$RUNNER_TEMP/identity-host" stage1-out/esp/EFI/UniXNU/Payloads/kernel.macho.adt \
-            stage1-out/esp/EFI/UniXNU/Payloads/kernel.macho.v3.adt "$RUNNER_TEMP/applied.adt"
-          python3 UniXNU-yoga-slim7x/tools/darwinboot/check-v3-adt.py --applied "$RUNNER_TEMP/applied.adt"
-          mkdir -p stage1-out/logs
-          find "$UNIXNU_OUT_DIR/logs" -maxdepth 2 -name '*.log' -exec cp {} stage1-out/logs/ \; || true
-
-      - name: Record the macOS prelink result
-        if: always()
-        env:
-          PRELINK_OUTCOME: ${{ steps.prelink.outcome }}
-        run: |
-          printf 'macOS kernel prelink result `%s`\n' "$PRELINK_OUTCOME" >> "$GITHUB_STEP_SUMMARY"
-          if [[ -n "${UNIXNU_OUT_DIR:-}" && -f "$UNIXNU_OUT_DIR/logs/prelink.log" ]]; then
-            mkdir -p stage1-out/logs
-            cp "$UNIXNU_OUT_DIR/logs/prelink.log" stage1-out/logs/prelink.log
-          fi
-
-      - name: Collect failure logs if anything failed
+      - name: Log tails of a failed build
         if: failure()
         run: |
-          set -euo pipefail
-          mkdir -p stage1-out/logs
-          find UniXNU/out -path '*/logs/*.log' -exec cp {} stage1-out/logs/ \; || true
-
-      - name: Upload the USB root ESP
-        uses: actions/upload-artifact@v4
-        with:
-          name: yoga-slim7x-usb-root-esp
-          path: stage1-out/yoga-slim7x-usb-root-esp.zip
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
-
-      - name: Upload build logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: yoga-slim7x-usb-root-logs
-          path: stage1-out/logs/
-          if-no-files-found: ignore
-          retention-days: 7
-
-      - name: Upload the prelinked macOS kernel and binding report
-        if: steps.prelink.outcome == 'success'
-        uses: actions/upload-artifact@v4
-        with:
-          name: yoga-slim7x-prelinked-kernel
-          path: prelink-out/
-          if-no-files-found: error
-          retention-days: 7
+          [[ -n "${UNIXNU_OUT_DIR:-}" && -d "$UNIXNU_OUT_DIR/logs" ]] || exit 0
+          find "$UNIXNU_OUT_DIR/logs" -name '*.log' | while read -r log; do
+            printf '\n### %s\n```\n' "$(basename "$log")"
+            tail -n 40 "$log"
+            printf '```\n'
+          done >> "$GITHUB_STEP_SUMMARY"

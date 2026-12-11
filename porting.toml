@@ -35,6 +35,7 @@ findings = [
   "Proprietary inputs stay under the ignored .cache/firmware directory, as the device repository layout requires; .gitignore excludes /.cache/.",
   "ci.yml runs tools/host-check on ubuntu-latest for every push and pull request: the porting record checked against the pushed or pull request base with the pinned core, the core ADT test, the device Python tests and the DarwinBoot identity test under ASan and UBSan. Its macOS build-check job runs only when started by hand. package.yml, the unmodified template, and porting-record.yml, which checked against UniXNU main, are removed.",
   "Each repository file has one owner area in porting.toml; only dts/** is shared, by firmware and memory, because the one device tree holds the memory map. The workflows belong to configuration, the Windows and USB tools to the area they serve.",
+  "ci.yml build-check signs the pinned windows with tools/prepare-root-policies.py and builds the kernel, prelink and EFI loaders without a Data seed. The identity host test and the ADT checks run in host-check instead.",
 ]
 completion = ["Source pins resolve cleanly, porting-record check passes, and Stage 1 macOS 27.3 kernel builds in CI."]
 limits = ["Initial Stage 1 bring-up; storage, GPU, Wi-Fi/BT, and I2C-HID are staged for subsequent milestones."]
@@ -66,6 +67,7 @@ findings = [
   "With those slots present, DarwinBoot reads EFI\\UniXNU\\Identity.bin (DRID v2, 64 bytes) from the boot volume. A valid file replaces /chosen/unique-chip-id, fills and renames the slots to mac-address-wifi0, serial-number and mlb-serial-number, and writes MLB and ROM to the bank under GUID 4D1EDE05-38C7-4A6A-9CC6-4BCCA8B38C14. Every field is checked before the first write, so a missing or invalid file leaves the packaged tree and seed in place. The tree size and the offsets DarwinBoot recorded do not change.",
   "tools/set-yoga-identity.ps1 creates or updates Identity.bin on the external ESP from Windows without echoing values and keeps an existing ECID unless -ReplaceEcid is given. It has not run on Windows yet.",
   "tools/restart-to-macos.ps1 boots the USB ESP once through a UEFI Boot#### entry and BootNext and leaves BootOrder unchanged. Whether the Lenovo firmware honours a BootNext written from Windows is pending the first hardware run.",
+  "tools/darwinboot/adt.py holds the ADT generation and V3 identity transform the packer uses. Run as a check from tools/host-check, it builds both trees with the public development seed, applies a synthetic identity and validates them, with no build output.",
 ]
 completion = ["DarwinBoot validates kernel/ADT/trustcache and hands off at EL1 with GOP framebuffer active."]
 limits = ["The revised Stage 1 kernel needs hardware verification beyond the magenta marker."]
@@ -128,7 +130,7 @@ evidence = []
 id = "storage"
 status = "planned"
 components = ["ShengUfs", "RamBlock", "VerifiedRoot", "VirtioMmioBlock"]
-paths = ["package/yoga-usb/**", "tools/build-usb-root.py", "tools/prepare-usb-root-ci.py", "scripts/build-yoga-usb-storage.py", "patches/xnu/yoga-usb-storage-runtime.patch", "patches/xnu/defer-early-media-publication.patch"]
+paths = ["package/yoga-usb/**", "tools/build-usb-root.py", "tools/prepare-root-policies.py", "scripts/build-yoga-usb-storage.py", "patches/xnu/yoga-usb-storage-runtime.patch", "patches/xnu/defer-early-media-publication.patch"]
 inputs = ["Yoga right-side USB 1 SS2, the 26C5035r IPSW System and cryptex volumes, and the APFS Data seed."]
 configuration = ["Use the right xHCI controller with 512-byte logical USB sectors, the verified System and cryptex windows, and a packed APFS Data seed held in RAM."]
 procedure = ["Build and verify the root windows, confirm the physical external USB sector ranges, and publish the System and Data devices from the native USB transport."]
@@ -180,6 +182,7 @@ findings = [
   "The repeated Cortex-A710 comparison in Yoga WSL QEMU reproduced arm_vm_init.c:1376 with the hint enabled and returned from arm_vm_prot_finalize with it disabled. The 1fb9bdf hardware run panicked during IOMedia publication before page-table finalization.",
   "The Mac17,13 identity override leaves the memory configuration unchanged. Memory adoption on hardware remains unverified.",
   "The five-second panic restart and the PSCI reset leave the memory map, the Data seed handoff and use_contiguous_hint=0 unchanged.",
+  "tools/prepare-root-policies.py only signs the three pinned windows; it takes the pins from unixnu status and no longer creates a Data seed. The first-install seed is made once on the build host with the core scripts/make-macos-data-seed.py, --gib from board.toml data_gib and --volume-uuid from CONFIG_XNU_OWNER_DATA_VOLUME_UUID, and later builds reuse it. macos-data-seed.yml is removed.",
 ]
 completion = ["Full physical RAM reported by sysctl hw.memsize."]
 limits = ["Pending Stage 1 hardware boot."]
@@ -313,7 +316,7 @@ status = "planned"
 components = ["XnuPrelink"]
 paths = ["scripts/package.sh", "tools/pack-stage1-esp.py", "tools/deploy-usb-root.ps1", "tools/collect-windows-inventory.ps1", "tools/tests/**"]
 inputs = ["UniXNU Format 2 packaging and macos-26 GitHub Actions CI."]
-configuration = ["stage1-kernel.yml validates the porting record, signs and validates the pinned IPSW windows, prelinks the native EL1 4 KiB kernel, and packages it with the EFI loaders, verified policy bundle and Data seed."]
+configuration = ["The build host builds every deliverable: it signs the pinned IPSW windows, prelinks the native EL1 4 KiB kernel, builds the EFI loaders and packs them with the verified policy bundle and the preserved Data seed. GitHub Actions only verify the build."]
 procedure = ["Run tools/host-check <UniXNU checkout> [base] before pushing; ci.yml runs it on every push to main and dev and on pull requests. Start ci.yml by hand for the clean macOS build check after changing a pin or the toolchain."]
 findings = [
   "macos-26 hosted runner starts immediately without queue delay.",
@@ -342,8 +345,9 @@ findings = [
   "The USB deploy script copies kernel.macho.v3.adt, adds the USB root arguments to both XNU entries, and leaves EFI\\UniXNU\\Identity.bin untouched.",
   "scripts/package.sh runs unixnu release, whose pack step always builds an Android boot image from a Mu-Silicium firmware volume (UniXNU scripts/unixnu/cli.py cmd_release calls cmd_bootimg). The stock UEFI external ESP route cannot produce its artifact through it, so stage1-kernel.yml is the build of record.",
   "windows-tools.yml parses every tools/*.ps1 with Windows PowerShell 5.1, runs PSScriptAnalyzer at error severity, compiles each Add-Type made only of source parameters and string constants, and unit-tests the FirmwareBoot load option encoder and decoder without touching firmware variables or disks.",
+  "CI no longer packs: the ESP, its manifest and archive come only from the build host, and Actions upload nothing. The manual build-check job stops after the prelink closure check and the UniXNU.efi and DarwinBoot.efi builds and writes their SHA-256 to the run summary.",
 ]
-completion = ["CI produces verified DTB, DarwinBoot.efi, and macOS 27.3 kernelcache."]
-limits = ["Verified build and archive from CI; hardware boot and reset are pending.", "unixnu.lock is not committed; the CI fetch step resolves sources on each run."]
+completion = ["The build host produces the verified ESP bundle with DarwinBoot.efi and the macOS 27.3 kernelcache."]
+limits = ["Verified build and archive on the build host; hardware boot and reset are pending.", "unixnu.lock is not committed; a clean build resolves sources on each run."]
 next_action = ["Validate the full prelink artifact and integrate the external root and Data payload for Yoga Slim 7x."]
 evidence = []

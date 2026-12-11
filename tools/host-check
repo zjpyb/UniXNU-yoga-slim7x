@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks that need no IPSW or build output; CI's host-check job runs this unchanged.
+# Checks that need no IPSW or build output, including the default and V3 ADTs; CI's host-check job runs this unchanged.
 #   tools/host-check <UniXNU checkout> [base revision]
 set -euo pipefail
 device="$(cd "$(dirname "$0")/.." && pwd)"
@@ -13,3 +13,4 @@ python3 "$core/scripts/porting-record.py" check --device "$device" ${2:+--base "
 cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
   -o "$work/identity-host" "$device/tools/darwinboot/identity-host.c"
 "$work/identity-host"
+python3 "$device/tools/darwinboot/adt.py" "$core" "$work/identity-host"
