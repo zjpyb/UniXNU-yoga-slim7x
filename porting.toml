@@ -282,6 +282,7 @@ findings = [
   "Yoga WSL QEMU 8.2.2 with Cortex-A710 reproduced arm_vm_init.c:1376 with use_contiguous_hint=1. The same kernel returned from arm_vm_prot_finalize with use_contiguous_hint=0. Hardware confirmation is pending.",
   "Build logs no longer print the raw platform seed: the printed manifest names its source and SHA-256.",
   "On the V3 entry, yoga-boot.log records whether the identity was absent, applied or rejected and which field failed, never the values.",
+  "A nested panic, for example one raised while the panic-time snapshot is written, holds the enlarged screen with the first panic even when the USB log is ready.",
   "Yoga 1fb9bdf displayed stage 04 and the first panic at IOService.cpp:5399 on its panel. Windows found two empty USB snapshot slots. The x86 monitor captured zero CDC bytes.",
   "Yoga be61b52 displayed stage 10 and the first six logical lines of the alignment panic. Stage 10 establishes that page-table finalization returned and BSD startup reached the root transport.",
   "Yoga 0ed4a2c continued printing normal console characters across the enlarged panic text. The panic screen now takes ownership before the pinned boot progress redirect and normal framebuffer output. The first formatted panic is appended explicitly to the captured console stream.",

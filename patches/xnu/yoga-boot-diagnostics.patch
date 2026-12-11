@@ -95,7 +95,7 @@ diff --git a/osfmk/kern/startup.c b/osfmk/kern/startup.c
 diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
 --- a/osfmk/kern/debug.c
 +++ b/osfmk/kern/debug.c
-@@ -1248,4 +1248,63 @@
+@@ -1248,4 +1248,64 @@
 +extern const char *yoga_boot_stage_current(void);
 +extern bool yoga_panic_screen(const char *, const char *);
 +extern bool yoga_cdc_active(void);
@@ -108,13 +108,13 @@ diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
 +static const char *yoga_first_panic_stage;
 +static char yoga_first_panic[1536];
 +
-+static void
++static bool
 +yoga_record_first_panic(const char *format, va_list *args)
 +{
 +	unsigned int expected = 0;
 +	if (!__atomic_compare_exchange_n(&yoga_panic_state, &expected, 1, false,
 +	    __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
-+		return;
++		return false;
 +	}
 +	yoga_first_panic_stage = yoga_boot_stage_current();
 +
@@ -142,6 +142,7 @@ diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
 +	}
 +	yoga_bootlog_putc('\n');
 +	__atomic_store_n(&yoga_panic_state, 2, __ATOMIC_RELEASE);
++	return true;
 +}
 +
 +static void
@@ -159,19 +160,19 @@ diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
  #pragma clang diagnostic ignored "-Wmissing-noreturn"
  __mockable void
  panic_trap_to_debugger(const char *panic_format_str, va_list *panic_args, unsigned int reason, void *ctx,
-@@ -1258,3 +1317,11 @@
+@@ -1258,3 +1318,11 @@
  #pragma clang diagnostic pop
  
 +	if (panic_format_str && panic_args) {
-+		yoga_record_first_panic(panic_format_str, panic_args);
-+		if (!yoga_cdc_active() && !yoga_bootlog_ready()) {
++		const bool first = yoga_record_first_panic(panic_format_str, panic_args);
++		if (!first || (!yoga_cdc_active() && !yoga_bootlog_ready())) {
 +			yoga_hold_panic_screen();
 +		}
 +	}
 +
 +
  #if defined(__x86_64__) && (DEVELOPMENT || DEBUG)
-@@ -1534,8 +1601,8 @@
+@@ -1534,8 +1602,8 @@
  		SavePanicInfo(debugger_message, debugger_panic_data, debugger_panic_options, debugger_panic_initiator);
 -		extern void yoga_cdc_panic(void);
 -		yoga_cdc_panic();
