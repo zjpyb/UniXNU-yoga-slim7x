@@ -135,14 +135,14 @@ jobs:
         working-directory: UniXNU
         run: |
           set -euo pipefail
-          mapfile -t drivers < "$RUNNER_TEMP/yoga-drivers.args"
+          drivers=(); while IFS= read -r arg; do drivers+=("$arg"); done < "$RUNNER_TEMP/yoga-drivers.args"
           ./unixnu build kernel --skip-prelink "${drivers[@]}"
 
       - name: Prelink the macOS kernel and extensions
         working-directory: UniXNU
         run: |
           set -euo pipefail
-          mapfile -t drivers < "$RUNNER_TEMP/yoga-drivers.args"
+          drivers=(); while IFS= read -r arg; do drivers+=("$arg"); done < "$RUNNER_TEMP/yoga-drivers.args"
           ./unixnu build prelink "${drivers[@]}"
           python3 - "$UNIXNU_OUT_DIR/kernel/kernel.json" >> "$GITHUB_STEP_SUMMARY" <<'PY'
           import json
@@ -161,7 +161,7 @@ jobs:
           set -euo pipefail
           (
             cd UniXNU
-            mapfile -t drivers < "$RUNNER_TEMP/yoga-drivers.args"
+            drivers=(); while IFS= read -r arg; do drivers+=("$arg"); done < "$RUNNER_TEMP/yoga-drivers.args"
             ./unixnu build package --target RELEASE "${drivers[@]}"
           )
           TARGET=RELEASE \

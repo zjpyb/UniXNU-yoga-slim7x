@@ -39,7 +39,7 @@ findings = [
   "ci.yml build-check signs the pinned windows with tools/prepare-root-policies.py and builds the kernel, prelink and EFI loaders without a Data seed. The identity host test and the ADT checks run in host-check instead.",
   "tools/host-check runs the porting record, the core ADT test and every unit test under tools/tests, with UNIXNU_ROOT set for the ADT test.",
   "The kernel link stubs are built by scripts/build-yoga-kernel-stubs.py into build/yoga-kernel-stubs/libYogaKernelStubs.a; earlier findings keep the Stage 1 names. They still export arm64_platform_sleep_hook and native_exit_trace.",
-  "A push whose previous head is missing from the checkout, as after a force-push, skips the base comparisons with a warning; an unresolvable pull request base still fails. The driver copies' --local-module arguments pass one per line through a file, so paths with spaces survive.",
+  "A push whose previous head is missing from the checkout, as after a force-push, skips the base comparisons with a warning; an unresolvable pull request base still fails. The driver copies' --local-module arguments pass one per line through a file, read with a loop the macOS system Bash 3.2 supports, so paths with spaces survive.",
 ]
 completion = ["Source pins resolve cleanly, porting-record check passes, and Stage 1 macOS 27.3 kernel builds in CI."]
 limits = ["Initial Stage 1 bring-up; storage, GPU, Wi-Fi/BT, and I2C-HID are staged for subsequent milestones."]
