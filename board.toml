@@ -59,6 +59,7 @@ kernel_args = [
   "window-auto=0",
   # Native 4 KiB lockdown must keep the early mappings' contiguous hint consistent.
   "use_contiguous_hint=0",
+  # CDC can be enabled by adding yoga-early-usb-debug=1 to this boot entry.
   "yoga-usb-cdc=1",
 ]
 

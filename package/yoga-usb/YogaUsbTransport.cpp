@@ -8,6 +8,8 @@
 #include <kern/task.h>
 #include <pexpert/pexpert.h>
 
+extern "C" void yoga_bootlog_start(void);
+
 namespace {
 constexpr IOPhysicalAddress kRightXhciBase = 0x0a000000;
 constexpr IOByteCount kRightXhciBytes = 0x8000;
@@ -125,6 +127,7 @@ bool yogaUsbStart(const char **reason)
     storageReady = true;
     printf("Yoga USB: right xHCI ready, %u sectors, root [%llu, %llu)\n",
            storage.sectors, (unsigned long long)firstSector, (unsigned long long)endSector);
+    yoga_bootlog_start();
     return true;
 }
 
@@ -176,10 +179,14 @@ bool yogaUsbLogOpen(uint64_t lba, uint32_t blocks, const uint8_t identity[16])
     const uint64_t sectors = static_cast<uint64_t>(blocks) * kSectorsPerBlock;
     if (!storageReady || !lba || (lba % kSectorsPerBlock) || lba >= storage.sectors ||
         sectors > storage.sectors - lba || (lba < endSector && firstSector < lba + sectors)) return false;
-    if (yoga_usb_msc_read(&storage, static_cast<uint32_t>(lba), kSectorsPerBlock) ||
-        memcmp(storage.buffer, "YOGALOG1", 8) || memcmp(storage.buffer + 8, identity, 16)) return false;
+    if (yoga_usb_msc_read(&storage, static_cast<uint32_t>(lba), kSectorsPerBlock)) return false;
+
+    uint8_t header[28];
+    const volatile uint8_t *dma = storage.buffer;
+    for (unsigned i = 0; i < sizeof(header); ++i) header[i] = dma[i];
+    if (memcmp(header, "YOGALOG1", 8) || memcmp(header + 8, identity, 16)) return false;
     uint32_t declaredBlocks;
-    memcpy(&declaredBlocks, storage.buffer + 24, sizeof(declaredBlocks));
+    memcpy(&declaredBlocks, header + 24, sizeof(declaredBlocks));
     if (declaredBlocks != blocks) return false;
     logSector = lba;
     logBlocks = blocks;

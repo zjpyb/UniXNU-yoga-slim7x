@@ -1,9 +1,12 @@
 diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
 --- a/bsd/kern/bsd_init.c
 +++ b/bsd/kern/bsd_init.c
-@@ -796,2 +796,5 @@
+@@ -796,2 +796,8 @@
  	vfsinit();
 +	/* Register the external USB System and RAM-backed Data before root selection. */
++	extern void yoga_boot_stage(const char *);
 +	extern void native_source_storage_start(void);
++	yoga_boot_stage("10 Root storage start");
 +	native_source_storage_start();
++	yoga_boot_stage("11 Root storage returned");
  #if DEVELOPMENT || DEBUG

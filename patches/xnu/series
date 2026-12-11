@@ -4,3 +4,4 @@ macos-4k-stack-alignment.patch
 yoga-usb-storage-runtime.patch
 yoga-early-boot-log.patch
 yoga-boot-diagnostics.patch
+defer-early-media-publication.patch

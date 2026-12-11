@@ -41,17 +41,6 @@ diff --git a/osfmk/kern/startup.c b/osfmk/kern/startup.c
  extern void bsd_scale_setup(int);
  extern unsigned int semaphore_max;
  extern void stackshot_init(void);
-@@ -817,4 +836,10 @@
- 	(void) spllo();         /* Allow interruptions */
- 
-+	extern void yoga_cdc_start(void);
-+	yoga_cdc_start();
-+	/* Begin USB log snapshots before machine lockdown and BSD root selection. */
-+	extern void yoga_bootlog_start(void);
-+	yoga_bootlog_start();
-+
- 	/*
- 	 * This will start displaying progress to the user, start as early as possible
 diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
 --- a/osfmk/kern/debug.c
 +++ b/osfmk/kern/debug.c

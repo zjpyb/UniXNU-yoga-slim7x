@@ -3,7 +3,6 @@
 #include "usb_msc.h"
 
 void *memset(void *, int, size_t);
-void *memcpy(void *, const void *, size_t);
 
 static uint32_t le32(const uint8_t *p)
 {
@@ -44,7 +43,9 @@ static int command(struct yoga_usb_msc *m, const uint8_t *cdb, uint8_t length, u
     put_le32(m->command + 8, bytes);
     m->command[12] = bytes && input ? 0x80 : 0;
     m->command[14] = length;
-    memcpy(m->command + 15, cdb, length);
+    // The BOT CDB starts at byte 15. Use byte stores for the uncached DMA mapping.
+    volatile uint8_t *cdb_bytes = m->command + 15;
+    for (unsigned i = 0; i < length; ++i) cdb_bytes[i] = cdb[i];
 
     if (bulk(m, m->out_endpoint, m->command, 31) != 31) return -1;
     int payload = bytes ? bulk(m, input ? m->in_endpoint : m->out_endpoint, m->buffer, bytes) : 0;

@@ -27,7 +27,7 @@ findings = [
   "The USB root build requires the external disk extent and the source storage archive. CI checks for APFS and IOStorageFamily in the prelinked closure.",
   "The ESP workflow pins the UniXNU ADT generator that exports Apple interrupt-controller phandles.",
   "The native USB root payload requests contiguous-hint handling suitable for the 4 KiB lockdown mappings.",
-  "The Yoga boot arguments enable the native SS1 CDC debug console via yoga-usb-cdc=1.",
+  "The default startup uses the framebuffer. The native SS1 CDC console is available with yoga-early-usb-debug=1 and yoga-usb-cdc=1.",
   "The macOS 27.3 override presents Mac17,13 (K114sAP, board-id 0x14) instead of Mac17,11. The 26C5035r BuildManifest gives both the same kernelcache, trust caches and OS images. Hardware validation is pending.",
   "stage1-kernel.yml runs the DarwinBoot identity host test before building DarwinBoot and, after packing, requires the default ADT to carry no identity slots and applies a synthetic identity to the V3 ADT.",
   ".gitignore excludes Identity.bin and its staging file in any letter case.",
@@ -80,7 +80,7 @@ findings = [
   "The Hamoa patch adapts the SM8750 affinity logic: core in Aff1, cluster in Aff2, no Apple CPU_OVRD access, and a single Clutch processor set. XNU now allows 12 cores across three clusters.",
   "The Stage 1 ADT advertises all 12 firmware-listed affinities. ArmCpu uses 12 logical slots, preserves Aff2 during CPU_ON validation, and logs the running count after the PSCI startup calls.",
   "The USB root profile continues to use all 12 affinity entries and the 19.2 MHz counter. The transport uses that counter for polling timeouts.",
-  "The early log writer runs after IOKit initializes and local interrupts are enabled on the XNU boot thread.",
+  "The optional early CDC console runs after IOKit initializes and local interrupts are enabled. Right USB storage and log setup run when BSD requests the root disk.",
   "The CDC takeover and final polled panic drain use the same 19.2 MHz architectural counter for their time limits.",
   "The Mac17,13 identity override leaves the CPU configuration unchanged. CPU bring-up on hardware remains pending.",
 ]
@@ -121,19 +121,22 @@ evidence = []
 id = "storage"
 status = "planned"
 components = ["ShengUfs", "RamBlock", "VerifiedRoot", "VirtioMmioBlock"]
-paths = ["package/**", ".github/workflows/macos-data-seed.yml", "tools/build-usb-root.py", "tools/prepare-usb-root-ci.py", "scripts/build-yoga-usb-storage.py", "patches/xnu/yoga-usb-storage-runtime.patch"]
+paths = ["package/**", ".github/workflows/macos-data-seed.yml", "tools/build-usb-root.py", "tools/prepare-usb-root-ci.py", "scripts/build-yoga-usb-storage.py", "patches/xnu/yoga-usb-storage-runtime.patch", "patches/xnu/defer-early-media-publication.patch"]
 inputs = ["Yoga right-side USB 1 SS2, the 26C5035r IPSW System and cryptex volumes, and the APFS Data seed."]
 configuration = ["Use the right xHCI controller with 512-byte logical USB sectors, the verified System and cryptex windows, and a packed APFS Data seed held in RAM."]
 procedure = ["Build and verify the root windows, confirm the physical external USB sector ranges, and publish the System and Data devices from the native USB transport."]
-findings = ["The native xHCI kernel runtime uses the port and controller from Snapintosh-X1E a33e9de7dcdf7f6b5615c5b37a60a2cfacfb90a8. It publishes the signed root and cryptex windows through source IOStorageFamily and APFS.", "tools/build-usb-root.py writes and verifies the three read-only APFS windows using the profile digests and the existing SHNGROOT format.", "The Yoga Data seed uses the macOS template, a fixed APFS volume UUID d6b9737f-ddf2-4d54-b58c-0c465914aa11 and a 64 GiB logical capacity. Setup Assistant remains enabled.", "On the Yoga USB, the 17466130432-byte root image and the packed Data seed each occupy one exFAT extent. The first block of each file matched a read from its external disk LBA.", "The controller opens the distinct external log file only after verifying its provisioned identity and sector range.", "The early console buffer supplies both the right USB snapshot writer and the left USB CDC stream. CDC runs before the right storage probe and does not use its controller or disk extent."]
+findings = ["The native xHCI kernel runtime uses the port and controller from Snapintosh-X1E a33e9de7dcdf7f6b5615c5b37a60a2cfacfb90a8. It publishes the signed root and cryptex windows through source IOStorageFamily and APFS.", "tools/build-usb-root.py writes and verifies the three read-only APFS windows using the profile digests and the existing SHNGROOT format.", "The Yoga Data seed uses the macOS template, a fixed APFS volume UUID d6b9737f-ddf2-4d54-b58c-0c465914aa11 and a 64 GiB logical capacity. Setup Assistant remains enabled.", "On the Yoga USB, the 17466130432-byte root image and the packed Data seed each occupy one exFAT extent. The first block of each file matched a read from its external disk LBA.", "The controller opens the distinct external log file only after verifying its provisioned identity and sector range.", "The early console buffer supplies both the right USB snapshot writer and the left USB CDC stream. The default boot reaches BSD before starting the right-side root transport."]
 evidence = [
   { kind = "source", reference = "package/yoga-usb/xhci.c", result = "Right-port enumeration keeps an enabled SuperSpeed link and has the Snapintosh warm reset fallback. ARM64 syntax checking succeeded." },
   { kind = "source", reference = "package/yoga-usb/YogaBootLog.cpp", result = "The host harness produced boot and panic snapshots with the same writer. The decoder verified the snapshot CRC and selected the panic record." },
   { kind = "source", reference = "package/yoga-usb/YogaBootLog.cpp", result = "A panic snapshot reports success after the data and commit header are synchronized. The left CDC drain reports success after the connected host completes the queued transfers. The console uses these results to decide when to hold the panic on screen." },
+  { kind = "source", reference = "patches/xnu/defer-early-media-publication.patch", result = "Yoga 1fb9bdf stopped at IOService.cpp:5399 while the IOMedia metaclass was absent. The verified kernel contains IOStorageFamily and APFS. A publication request with no parent now waits for a later registry quiet transition if the metaclass is absent." },
+  { kind = "source", reference = "package/yoga-usb/usb_msc.c", result = "Yoga be61b52 reached BSD root storage setup and APFS module start. The first panic maps to memcpy from the BOT command builder with an unaligned destination at offset 15. The SCSI descriptor now uses byte stores for that DMA mapping." },
+  { kind = "source", reference = "package/yoga-usb/YogaUsbTransport.cpp", result = "Yoga 0ed4a2c read the right USB disk capacity and started the SourceStorage and Data block devices. NativeUfs timed out waiting for signed SystemOS volume discovery. The transport now validates the dedicated external log region before handing off to media publication." },
 ]
 completion = ["APFS System + Data volumes mount and launchd starts."]
-limits = ["Native xHCI and APFS publication need hardware validation. Data changes are kept in memory during this bring-up."]
-next_action = ["Verify right-side xHCI reset, USB mass storage enumeration, signed root publication, System and Data mounts, and launchd on the same hardware boot."]
+limits = ["Right USB capacity and Data block device startup are verified on hardware. Signed SystemOS volume discovery and APFS mounts are pending. Data changes are kept in memory during this bring-up."]
+next_action = ["Read the external XNU snapshot after reboot and verify signed root discovery, System and Data mounts, and launchd."]
 
 [[area]]
 id = "gpu"
@@ -167,7 +170,7 @@ findings = [
   "Build 9923e78e1987 offered 6 GiB within the window and 25.065 GiB across 14 outside ranges. The run reached magenta and was manually restarted. XNU memory adoption remains unmeasured.",
   "DarwinBoot hands off the packed APFS Data seed and signed hash tables with the USB fileset inside the existing boot window.",
   "After correcting the interrupt provider, Yoga reached MAC policy initialization and hit the arm_vm_init contiguous-hint assertion. The next payload sets use_contiguous_hint=0 during this 4 KiB bring-up.",
-  "In Yoga WSL QEMU 8.2.2, enabling the fixture's volatile NVRAM and the Yoga profile's SHA-384 setting allowed both f269aaf variants past AppleImage4. With Cortex-A710, the hint-disabled boot returned from arm_vm_prot_finalize. The initial hint-enabled run stopped earlier on a preemption timer assertion, so it did not reproduce the bare-metal page-table assertion.",
+  "The repeated Cortex-A710 comparison in Yoga WSL QEMU reproduced arm_vm_init.c:1376 with the hint enabled and returned from arm_vm_prot_finalize with it disabled. The 1fb9bdf hardware run panicked during IOMedia publication before page-table finalization.",
   "The Mac17,13 identity override leaves the memory configuration unchanged. Memory adoption on hardware remains unverified.",
 ]
 completion = ["Full physical RAM reported by sysctl hw.memsize."]
@@ -235,7 +238,7 @@ evidence = []
 id = "diagnostics"
 status = "planned"
 components = []
-paths = ["scripts/*diag*", "tools/patch-darwinboot-el2.py", "tools/pack-stage1-esp.py", "tools/read-yoga-boot-log.py", "tools/capture-yoga-cdc.ps1", "package/yoga-cdc/*", "patches/unixnu/**", "patches/xnu/series", "patches/xnu/yoga-arm-init-markers.patch", "patches/xnu/yoga-early-boot-log.patch"]
+paths = ["scripts/*diag*", "tools/patch-darwinboot-el2.py", "tools/pack-stage1-esp.py", "tools/read-yoga-boot-log.py", "tools/capture-yoga-cdc.ps1", "package/yoga-cdc/*", "patches/unixnu/**", "patches/xnu/series", "patches/xnu/yoga-arm-init-markers.patch", "patches/xnu/yoga-early-boot-log.patch", "patches/xnu/yoga-boot-diagnostics.patch"]
 inputs = ["GOP vc-text=1 framebuffer console and USB CDC serial logging."]
 configuration = ["Select the GOP text console with -v serial=0 vc-text=1."]
 procedure = ["Capture early DarwinBoot and XNU console output on screen and serial."]
@@ -252,18 +255,21 @@ findings = [
   "The Restart menu action returns through UEFI while boot services are available.",
   "The USB root kernel prints xHCI and BOT initialization stages, the attached disk capacity, and the selected external extent on the GOP console.",
   "The ca4bdc3 boot reached the corecrypto self-tests. The panic PC symbolicated to IODTGetICellCounts + 0x34 during IOKit interrupt mapping, with a fault address of zero.",
-  "XNU collects native console characters from the start and snapshots them to the external USB before BSD root selection. The panic path attempts a final polled snapshot while the controller is idle.",
-  "The early console uses a 256 KiB static prefix. The snapshot workspace and the rest of the 2 MiB capture are allocated on the boot thread to fit the native prelink segment.",
-  "The optional yoga-usb-cdc=1 console reuses Snapintosh's SS1 DWC3 CDC ACM implementation and starts before the right USB mass-storage probe. The static coherent DMA arena is checked for physical contiguity. The left-front port must be powered and have no USB device attached in host mode. Windows captures the single debug interface after opening it with DTR asserted.",
+  "XNU buffers native console characters from the start. Early CDC is opt-in. The default root transport verifies the provisioned external log region after reading disk capacity and before publishing media.",
+  "The early console uses a 256 KiB static prefix. The snapshot workspace and the rest of the 2 MiB capture are allocated during storage setup to fit the native prelink segment. The snapshot worker can save before an APFS mount.",
+  "The optional CDC console reuses the Snapintosh SS1 DWC3 CDC ACM implementation. The arena is checked for physical contiguity, and Windows opens the debug port with DTR asserted.",
   "CDC register mapping and DMA address translation use two helpers compiled inside the source kernel, so the archive does not depend on declarations hidden by the SDK-facing headers.",
-  "Boot stage records cover IOKit entry, left CDC, right USB logging, and both sides of page-table finalization. When neither transport delivers a panic, the source console draws the first formatted panic and last stage at four times normal glyph size on the Yoga panel and holds the frame.",
+  "Framebuffer panic reports retain the last stage and the first six logical lines of the first formatted panic at four times normal glyph size on Yoga. Default stage records cover IOKit, VM finalization, BSD entry, and the return from its root storage startup.",
   "Yoga WSL QEMU 8.2.2 with Cortex-A710 reproduced arm_vm_init.c:1376 with use_contiguous_hint=1. The same kernel returned from arm_vm_prot_finalize with use_contiguous_hint=0. Hardware confirmation is pending.",
   "Build logs no longer print the raw platform seed: the printed manifest names its source and SHA-256.",
   "On the V3 entry, yoga-boot.log records whether the identity was absent, applied or rejected and which field failed, never the values.",
+  "Yoga 1fb9bdf displayed stage 04 and the first panic at IOService.cpp:5399 on its panel. Windows found two empty USB snapshot slots. The x86 monitor captured zero CDC bytes.",
+  "Yoga be61b52 displayed stage 10 and the first six logical lines of the alignment panic. Stage 10 establishes that page-table finalization returned and BSD startup reached the root transport.",
+  "Yoga 0ed4a2c continued printing normal console characters across the enlarged panic text. The panic screen now takes ownership before the pinned boot progress redirect and normal framebuffer output. The first formatted panic is appended explicitly to the captured console stream.",
 ]
 completion = ["Early boot logs captured cleanly for every stage."]
 limits = ["XNU USB persistence depends on the controller and the external log extent becoming available. The writer preserves the first and last MiB if the log exceeds 2 MiB. CDC preserves console output from before enumeration once the native poller starts; failures before that startup point cannot be transmitted by the poller."]
-next_action = ["Compare the last color in the arm_init row with the marker after platform initialization and retain the pre-handoff log from the external EFI partition."]
+next_action = ["Confirm that the external log snapshot can be decoded after a Yoga reboot. Use the enlarged panic screen for failures before log storage is ready."]
 evidence = []
 
 [[area]]

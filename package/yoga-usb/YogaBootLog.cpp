@@ -120,8 +120,8 @@ bool validSnapshot(uint32_t slot, const Snapshot &old)
 void worker(void *, wait_result_t)
 {
     for (;;) {
-        IOSleep(2000);
         save(false);
+        IOSleep(2000);
     }
 }
 }
@@ -193,9 +193,9 @@ extern "C" void yoga_bootlog_start(void)
     __atomic_store_n(&captureTail, tail, __ATOMIC_RELEASE);
     const uint64_t skipped = __atomic_load_n(&earlyDropped, __ATOMIC_RELAXED);
     if (skipped) printf("Yoga boot log: %llu early bytes exceeded the static buffer\n", (unsigned long long)skipped);
-    const char *reason = "";
-    if (!yogaUsbStart(&reason) || !yogaUsbLogOpen(lba, kFileBlocks, identity)) {
-        printf("Yoga boot log: external save unavailable (%s)\n", *reason ? reason : "invalid log region");
+    // The root transport calls here before publishing its first media.
+    if (!yogaUsbLogOpen(lba, kFileBlocks, identity)) {
+        printf("Yoga boot log: external save unavailable (invalid log region)\n");
         return;
     }
     // Read the committed headers before writing a new generation.
@@ -213,9 +213,12 @@ extern "C" void yoga_bootlog_start(void)
     }
     __atomic_store_n(&ready, true, __ATOMIC_RELEASE);
     printf("Yoga boot log: verified external log region\n");
-    save(false);
     thread_t thread;
-    if (kernel_thread_start(worker, nullptr, &thread) == KERN_SUCCESS) thread_deallocate(thread);
+    if (kernel_thread_start(worker, nullptr, &thread) == KERN_SUCCESS) {
+        thread_deallocate(thread);
+    } else {
+        printf("Yoga boot log: could not start the snapshot worker\n");
+    }
 }
 
 extern "C" bool yoga_bootlog_ready(void)
